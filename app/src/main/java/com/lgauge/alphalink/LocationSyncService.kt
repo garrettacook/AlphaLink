@@ -1,0 +1,200 @@
+package com.lgauge.alphalink
+
+import android.Manifest
+import android.app.Service
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.companion.CompanionDeviceManager
+import android.content.ComponentName
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.location.Location
+import android.os.IBinder
+import android.util.Log
+import androidx.annotation.RequiresPermission
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.Granularity
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.lastOrNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+
+const val UPDATE_INTERVAL_MILLIS: Long = 10_000
+const val PRIORITY = Priority.PRIORITY_HIGH_ACCURACY
+
+private val locationRequest by lazy {
+    LocationRequest.Builder(PRIORITY, UPDATE_INTERVAL_MILLIS)
+        .setGranularity(Granularity.GRANULARITY_FINE)
+        .setWaitForAccurateLocation(true)
+        .build()
+}
+
+class LocationSyncService : Service() {
+
+    companion object {
+        const val TAG = "Location Sync Service"
+    }
+
+    private val deviceManager: CompanionDeviceManager by lazy {
+        getSystemService(COMPANION_DEVICE_SERVICE) as CompanionDeviceManager
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private var cameraService: CameraService? = null
+
+    private val serviceConnection: ServiceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, service: IBinder) {
+            val camService = (service as CameraService.LocalBinder).getService()
+            cameraService = camService
+            scope.launch {
+                camService.suspendForEachCamera { subscribeToCamera(it) }
+
+                if (checkSelfPermission(
+                    Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+                ) {
+                    deviceManager.myAssociations.forEach {
+                        camService.connect(it.deviceMacAddress.toString())
+                    }
+                }
+
+                camService.newCameraFlow.collect { subscribeToCamera(it) }
+            }
+        }
+
+        private suspend fun subscribeToCamera(camera: Camera) {
+            scope.launch {
+                camera.locationSyncEnabledFlow().collect { enabled ->
+                    Log.d(TAG, "Location sync enabled collected for $camera: $enabled")
+
+                    val updatesEnabled = enabled && receivingLocationUpdates
+                            && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+                    scope.launch {
+                        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+                            camera.enableLocationUpdates(updatesEnabled)
+                        }
+                    }
+
+                    if (updatesEnabled) {
+                        pushLastLocation()
+                    }
+                }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            cameraService = null
+        }
+    }
+
+    override fun onCreate() {
+        Log.d(TAG, "onCreate()")
+    }
+
+    @RequiresPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Log.d(TAG, "onStartCommand()")
+
+        val cameraServiceIntent = Intent(this, CameraService::class.java)
+        bindService(cameraServiceIntent, serviceConnection, BIND_AUTO_CREATE)
+
+        ServiceCompat.startForeground(this, 100,
+            NotificationCompat.Builder(this, MainActivity.SERVICE_NOTIFICATION_CHANNEL_ID)
+                .build(),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                    or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        )
+
+        startLocationUpdates()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        Log.d(TAG, "onDestroy()")
+        runBlocking {
+            stopLocationUpdates()
+        }
+        scope.cancel()
+    }
+
+    private val fusedLocationClient: FusedLocationProviderClient by lazy {
+        LocationServices.getFusedLocationProviderClient(this)
+    }
+
+    private var receivingLocationUpdates = false
+
+    @RequiresPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+    private fun pushLastLocation() {
+        Log.d(TAG, "Pushing last location")
+        fusedLocationClient.lastLocation.addOnSuccessListener { it?.let(this::updateLocation) }
+    }
+
+    @RequiresPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+    private fun startLocationUpdates() {
+        if (receivingLocationUpdates) return
+        receivingLocationUpdates = true
+
+        Log.d(TAG, "Starting location updates")
+
+        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+            cameraService?.forEachCamera {
+                scope.launch(Dispatchers.IO) {
+                    if (it.locationSyncEnabledFlow().first()) {
+                        it.enableLocationUpdates(true)
+                    }
+                }
+            }
+        }
+
+        pushLastLocation()
+        fusedLocationClient.requestLocationUpdates(locationRequest, this::updateLocation, null)
+    }
+
+    private suspend fun stopLocationUpdates() {
+        if (!receivingLocationUpdates) return
+        receivingLocationUpdates = false;
+
+        Log.d(TAG, "Stopping location updates")
+
+        fusedLocationClient.removeLocationUpdates(this::updateLocation)
+
+        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+            cameraService?.suspendForEachCamera {
+                it.enableLocationUpdates(false)
+            }
+        }
+    }
+
+    @RequiresPermission(value = "android.permission.BLUETOOTH_CONNECT")
+    private fun updateLocation(location: Location) {
+        cameraService?.forEachCamera {
+            scope.launch(Dispatchers.IO) {
+                if (it.locationSyncEnabledFlow().first()) {
+                    it.updateLocation(location)
+                }
+            }
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? {
+        return null
+    }
+
+}
