@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.content.Context
+import android.content.pm.PackageManager
 import android.location.Location
 import android.util.Log
 import androidx.annotation.RequiresPermission
@@ -72,8 +73,13 @@ private const val STARTED: Byte = 0x20
 class Camera(private val context: Context, private val gatt: BluetoothGatt) {
 
     override fun toString(): String {
+        if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+            gatt.device.alias?.let { return it }
+        }
         return gatt.device.address
     }
+
+    val address: String by gatt.device::address
 
     private val _recording = MutableStateFlow(false)
     val recording = _recording.asStateFlow()
@@ -307,16 +313,18 @@ class Camera(private val context: Context, private val gatt: BluetoothGatt) {
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun updateLocation(location: Location) {
+    suspend fun updateLocation(location: Location): Boolean {
         locationUpdatesMutex.withLock {
             Log.d(CameraService.TAG, "Update location ${gatt.device.alias}: $location")
 
             val characteristic = gatt.getService(LOCATION_SERVICE)
                 ?.getCharacteristic(LOCATION_CHARACTERISTIC)
-                ?: return
+                ?: return false
 
             val result = writeCharacteristic(characteristic, generateBytes(location))
-            _locationWrite.emit(result == BluetoothGatt.GATT_SUCCESS)
+            val success = result == BluetoothGatt.GATT_SUCCESS
+            _locationWrite.emit(success)
+            return success
         }
     }
 

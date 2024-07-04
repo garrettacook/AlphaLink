@@ -191,6 +191,10 @@ class CameraService : Service() {
         }
     }
 
+    fun getCameras(): Collection<Camera> {
+        return cameraFlows.values.mapNotNull { it.value }
+    }
+
     fun forEachCamera(action: (Camera) -> Unit) {
         cameraFlows.values.forEach { it.value?.let(action) }
     }

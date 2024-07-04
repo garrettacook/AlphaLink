@@ -106,14 +106,21 @@ val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "se
 class MainActivity : ComponentActivity() {
 
     companion object {
-        const val SERVICE_NOTIFICATION_CHANNEL_ID = "SYNC_SERVICE"
+        const val LOCATION_SERVICE_CHANNEL_ID = "LOCATION_SERVICE"
     }
 
-    private fun createServiceNotificationChannel() {
-        val channel = NotificationChannel(SERVICE_NOTIFICATION_CHANNEL_ID,
-            "Location Sync Service", NotificationManager.IMPORTANCE_LOW)
-        val notificationModifier = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        notificationModifier.createNotificationChannel(channel)
+    private val notificationManager by lazy {
+        getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+    }
+
+    private fun createNotificationChannels() {
+        notificationManager.createNotificationChannel(
+            NotificationChannel(
+                LOCATION_SERVICE_CHANNEL_ID,
+                "Location Sync Service",
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
+        )
     }
 
     private val deviceManager: CompanionDeviceManager by lazy {
@@ -135,7 +142,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        createServiceNotificationChannel()
+        createNotificationChannels()
 
         val cameraServiceIntent = Intent(this, CameraService::class.java)
         bindService(cameraServiceIntent, serviceConnection, BIND_AUTO_CREATE)
@@ -163,8 +170,11 @@ class MainActivity : ComponentActivity() {
         for (association in deviceManager.myAssociations) {
             val key = booleanPreferencesKey(association.deviceMacAddress.toString().uppercase())
             if (preferences[key] == true) {
-                if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+                ) {
                     Log.d("updateLocationService", "Starting service")
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
                     startForegroundService(intent)
                 } else {
                     Log.w("updateLocationService", "Missing permission")
@@ -181,22 +191,31 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Devices(deviceManager: CompanionDeviceManager, cameraService: CameraService?, onDevicesUpdated: () -> Unit, modifier: Modifier = Modifier) {
+fun Devices(
+    deviceManager: CompanionDeviceManager,
+    cameraService: CameraService?,
+    onDevicesUpdated: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val intentSenderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+    val intentSenderLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
 
-    }
+        }
 
     var bluetoothConnectGranted: Boolean by remember {
-        mutableStateOf(context.checkSelfPermission(
-            Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        mutableStateOf(
+            context.checkSelfPermission(
+                Manifest.permission.BLUETOOTH_CONNECT
+            ) == PackageManager.PERMISSION_GRANTED
         )
     }
 
-    val bluetoothConnectRequestLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission())
-    { bluetoothConnectGranted = it }
+    val bluetoothConnectRequestLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission())
+        { bluetoothConnectGranted = it }
 
     var associations by remember {
         mutableStateOf(deviceManager.myAssociations.toList())
@@ -214,7 +233,8 @@ fun Devices(deviceManager: CompanionDeviceManager, cameraService: CameraService?
         selectedAddress?.let { address ->
             cameraService?.let {
                 if (context.checkSelfPermission(
-                        Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+                        Manifest.permission.BLUETOOTH_CONNECT
+                    ) == PackageManager.PERMISSION_GRANTED
                 ) {
                     val flow = it.connect(address.toString())
                     camera = flow.value
@@ -231,7 +251,8 @@ fun Devices(deviceManager: CompanionDeviceManager, cameraService: CameraService?
     if (cameraService != null && selectedAddress != null) {
         LaunchedEffect(bluetoothConnectGranted) {
             if (context.checkSelfPermission(
-                    Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+                    Manifest.permission.BLUETOOTH_CONNECT
+                ) == PackageManager.PERMISSION_GRANTED
             ) {
                 cameraService.connect(selectedAddress.toString())
             } else {
@@ -245,11 +266,16 @@ fun Devices(deviceManager: CompanionDeviceManager, cameraService: CameraService?
             CenterAlignedTopAppBar(
                 title = {
                     Row {
-                        Image(painterResource(R.mipmap.alphalink_logo_trimmed), null,
+                        Image(
+                            painterResource(R.mipmap.alphalink_logo_trimmed), null,
                             modifier = Modifier
                                 .size(65.dp)
-                                .padding(5.dp))
-                        Text(stringResource(R.string.app_name), modifier = Modifier.align(Alignment.CenterVertically))
+                                .padding(5.dp)
+                        )
+                        Text(
+                            stringResource(R.string.app_name),
+                            modifier = Modifier.align(Alignment.CenterVertically)
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
@@ -273,17 +299,24 @@ fun Devices(deviceManager: CompanionDeviceManager, cameraService: CameraService?
         floatingActionButton = {
             FloatingActionButton(onClick = {
                 val pairingRequest = AssociationRequest.Builder()
-                    .addDeviceFilter(BluetoothLeDeviceFilter.Builder()
-                        .setScanFilter(ScanFilter.Builder()
-                            .setManufacturerData(SONY_MANUFACTURER_ID, CAMERA_HEADER)
-                            .build())
-                        .build())
+                    .addDeviceFilter(
+                        BluetoothLeDeviceFilter.Builder()
+                            .setScanFilter(
+                                ScanFilter.Builder()
+                                    .setManufacturerData(SONY_MANUFACTURER_ID, CAMERA_HEADER)
+                                    .build()
+                            )
+                            .build()
+                    )
                     .build()
 
-                deviceManager.associate(pairingRequest,
+                deviceManager.associate(
+                    pairingRequest,
                     object : CompanionDeviceManager.Callback() {
                         override fun onAssociationPending(intentSender: IntentSender) {
-                            intentSenderLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                            intentSenderLauncher.launch(
+                                IntentSenderRequest.Builder(intentSender).build()
+                            )
                         }
 
                         override fun onAssociationCreated(newAssociation: AssociationInfo) {
@@ -296,13 +329,20 @@ fun Devices(deviceManager: CompanionDeviceManager, cameraService: CameraService?
 //                            }
                             associations += newAssociation
                             onDevicesUpdated()
-                            Log.d("AlphaLink Debug", "Start observing ${newAssociation.deviceMacAddress.toString()} (${newAssociation.displayName})")
+                            Log.d(
+                                "AlphaLink Debug",
+                                "Start observing ${newAssociation.deviceMacAddress.toString()} (${newAssociation.displayName})"
+                            )
                             deviceManager.startObservingDevicePresence(newAssociation.deviceMacAddress.toString())
                         }
 
                         override fun onFailure(error: CharSequence?) {
                             scope.launch {
-                                Toast.makeText(context, "Failed to create association", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    "Failed to create association",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     },
@@ -348,7 +388,8 @@ fun LocationServiceSwitch(modifier: Modifier = Modifier) {
     val enabled by enabledFlow.collectAsState(initial = false)
 
     fun isLocationPermissionGranted(): Boolean = context.checkSelfPermission(
-        Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
 
     LaunchedEffect(context) {
         if (enabledFlow.first() && isLocationPermissionGranted()) {
@@ -367,8 +408,9 @@ fun LocationServiceSwitch(modifier: Modifier = Modifier) {
         }
     }
 
-    val locationPermissionRequestLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission())
-    { editEnabled(true) }
+    val locationPermissionRequestLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission())
+        { editEnabled(true) }
 
     Switch(modifier = modifier,
         checked = enabled, onCheckedChange = {
@@ -389,8 +431,10 @@ fun LocationServiceSwitch(modifier: Modifier = Modifier) {
 
 @Composable
 fun RemoteControlButtons(camera: Camera?, modifier: Modifier = Modifier) {
-    val enabled = camera != null && ActivityCompat.checkSelfPermission(LocalContext.current,
-            Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+    val enabled = camera != null && ActivityCompat.checkSelfPermission(
+        LocalContext.current,
+        Manifest.permission.BLUETOOTH_CONNECT
+    ) == PackageManager.PERMISSION_GRANTED
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -453,7 +497,8 @@ fun RemoteControlButton(
     colors: ButtonColors = ButtonDefaults.buttonColors(),
     enabled: Boolean = true
 ) {
-    Button(modifier = modifier.size(100.dp),
+    Button(
+        modifier = modifier.size(100.dp),
         border = BorderStroke(2.dp, Color.Black),
         contentPadding = PaddingValues(),
         colors = colors,
@@ -585,13 +630,15 @@ fun IntSlider(
 }
 
 @Composable
-fun DeviceList(associations: List<AssociationInfo>, cameraService: CameraService?,
-               selectedDevice: MacAddress?, selectDevice: (MacAddress?) -> Unit,
-               removeDevice: (AssociationInfo) -> Unit,
-               modifier: Modifier = Modifier
+fun DeviceList(
+    associations: List<AssociationInfo>, cameraService: CameraService?,
+    selectedDevice: MacAddress?, selectDevice: (MacAddress?) -> Unit,
+    removeDevice: (AssociationInfo) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     if (associations.isEmpty()) {
-        Box(modifier = modifier.fillMaxSize(),
+        Box(
+            modifier = modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
             Text("No devices")
@@ -635,34 +682,40 @@ fun DeviceList(associations: List<AssociationInfo>, cameraService: CameraService
 }
 
 @Composable
-fun Device(association: AssociationInfo, camera: Camera?, searching: Boolean,
-           selected: Boolean, select: () -> Unit, deselect: () -> Unit,
-           remove: () -> Unit,
-           modifier: Modifier = Modifier
+fun Device(
+    association: AssociationInfo, camera: Camera?, searching: Boolean,
+    selected: Boolean, select: () -> Unit, deselect: () -> Unit,
+    remove: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Card(modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+    Card(
+        modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         onClick = { if (!selected) select() else deselect() },
         border = if (selected) BorderStroke(4.dp, MaterialTheme.colorScheme.primary) else null
     ) {
-        Row(modifier = Modifier.padding(8.dp),
+        Row(
+            modifier = Modifier.padding(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val context = LocalContext.current
 
-            val displayName = association.displayName?.ifBlank { null } ?: association.deviceMacAddress
+            val displayName =
+                association.displayName?.ifBlank { null } ?: association.deviceMacAddress
 
             val key = booleanPreferencesKey(association.deviceMacAddress.toString().uppercase())
             val locationSyncEnabled by context.dataStore.data.map { preferences ->
                 preferences[key] ?: false
             }.collectAsState(initial = false)
 
-            val locationUpdatesEnabled by camera?.locationUpdatesEnabled?.collectAsState(false) ?: remember {
-                mutableStateOf(false)
-            }
+            val locationUpdatesEnabled by camera?.locationUpdatesEnabled?.collectAsState(false)
+                ?: remember {
+                    mutableStateOf(false)
+                }
 
-            val locationWriteSuccessful by camera?.locationWrite?.collectAsState(false) ?: remember {
-                mutableStateOf(false)
-            }
+            val locationWriteSuccessful by camera?.locationWrite?.collectAsState(false)
+                ?: remember {
+                    mutableStateOf(false)
+                }
 
             val scope = rememberCoroutineScope()
 
@@ -686,9 +739,15 @@ fun Device(association: AssociationInfo, camera: Camera?, searching: Boolean,
             }
 
             if (!locationSyncEnabled) {
-                Icon(painterResource(R.drawable.baseline_location_off_24), "Location syncing disabled")
+                Icon(
+                    painterResource(R.drawable.baseline_location_off_24),
+                    "Location syncing disabled"
+                )
             } else if (!locationUpdatesEnabled || !locationWriteSuccessful) {
-                Icon(painterResource(R.drawable.baseline_not_listed_location_24), "Location not synced")
+                Icon(
+                    painterResource(R.drawable.baseline_not_listed_location_24),
+                    "Location not synced"
+                )
             } else {
                 Icon(painterResource(R.drawable.baseline_location_on_24), "Location synced")
             }
@@ -702,10 +761,12 @@ fun Device(association: AssociationInfo, camera: Camera?, searching: Boolean,
             }
 
             fun isLocationPermissionGranted(): Boolean = context.checkSelfPermission(
-                Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
 
-            val locationPermissionRequestLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission())
-            { editLocationSyncEnabled(true) }
+            val locationPermissionRequestLauncher =
+                rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission())
+                { editLocationSyncEnabled(true) }
 
             if (!isLocationPermissionGranted()) {
                 editLocationSyncEnabled(false)

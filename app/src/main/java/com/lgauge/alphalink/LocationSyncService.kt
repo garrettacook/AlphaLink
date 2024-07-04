@@ -1,9 +1,8 @@
 package com.lgauge.alphalink
 
 import android.Manifest
+import android.app.NotificationManager
 import android.app.Service
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothManager
 import android.companion.CompanionDeviceManager
 import android.content.ComponentName
 import android.content.Intent
@@ -14,9 +13,6 @@ import android.location.Location
 import android.os.IBinder
 import android.util.Log
 import androidx.annotation.RequiresPermission
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.google.android.gms.location.FusedLocationProviderClient
@@ -29,9 +25,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.lastOrNull
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -49,10 +42,15 @@ class LocationSyncService : Service() {
 
     companion object {
         const val TAG = "Location Sync Service"
+        const val NOTIFICATION_ID = 100
     }
 
     private val deviceManager: CompanionDeviceManager by lazy {
         getSystemService(COMPANION_DEVICE_SERVICE) as CompanionDeviceManager
+    }
+
+    private val notificationManager: NotificationManager by lazy {
+        getSystemService(NOTIFICATION_SERVICE) as NotificationManager
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -108,6 +106,34 @@ class LocationSyncService : Service() {
         Log.d(TAG, "onCreate()")
     }
 
+    private fun notificationBuilder(): NotificationCompat.Builder {
+        return NotificationCompat.Builder(this, MainActivity.LOCATION_SERVICE_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.alphalink_logo_trimmed)
+            .setContentTitle("Location Sync Service")
+            .setOngoing(true)
+    }
+
+    private var previousSentTo: Set<String> = setOf()
+
+    private fun updateNotification(sentTo: Set<String>) {
+        val connectedCameras = cameraService?.getCameras()?.sortedBy { it.toString() }
+
+        notificationManager.notify(NOTIFICATION_ID, notificationBuilder()
+            .setOnlyAlertOnce(sentTo == previousSentTo)
+            .setContentText(if (connectedCameras?.isEmpty() != false) "No camera connected" else {
+                connectedCameras.joinToString("\n") {
+                    "${it}: ${if (it.address in sentTo) "Synced" else "Not synced!"}"
+                }
+            })
+            .build()
+        )
+        previousSentTo = sentTo
+    }
+
+    private fun cancelNotification() {
+        notificationManager.cancel(NOTIFICATION_ID)
+    }
+
     @RequiresPermission(Manifest.permission.ACCESS_FINE_LOCATION)
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.d(TAG, "onStartCommand()")
@@ -115,8 +141,9 @@ class LocationSyncService : Service() {
         val cameraServiceIntent = Intent(this, CameraService::class.java)
         bindService(cameraServiceIntent, serviceConnection, BIND_AUTO_CREATE)
 
-        ServiceCompat.startForeground(this, 100,
-            NotificationCompat.Builder(this, MainActivity.SERVICE_NOTIFICATION_CHANNEL_ID)
+        ServiceCompat.startForeground(
+            this, NOTIFICATION_ID, notificationBuilder()
+                .setContentText("Service started")
                 .build(),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
                     or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
@@ -128,6 +155,7 @@ class LocationSyncService : Service() {
 
     override fun onDestroy() {
         Log.d(TAG, "onDestroy()")
+        cancelNotification()
         runBlocking {
             stopLocationUpdates()
         }
@@ -184,12 +212,18 @@ class LocationSyncService : Service() {
 
     @RequiresPermission(value = "android.permission.BLUETOOTH_CONNECT")
     private fun updateLocation(location: Location) {
-        cameraService?.forEachCamera {
-            scope.launch(Dispatchers.IO) {
+        scope.launch(Dispatchers.IO) {
+            val sentTo: MutableSet<String> = mutableSetOf()
+
+            cameraService?.suspendForEachCamera {
                 if (it.locationSyncEnabledFlow().first()) {
-                    it.updateLocation(location)
+                    if (it.updateLocation(location)) {
+                        sentTo.add(it.address)
+                    }
                 }
             }
+
+            updateNotification(sentTo)
         }
     }
 
