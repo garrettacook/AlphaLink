@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -82,6 +83,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.datastore.core.DataStore
@@ -558,7 +560,7 @@ fun BulbModeSettings(modifier: Modifier = Modifier) {
                     .clickable {
                         endTime = SystemClock.elapsedRealtime() + 1000 * duration
                     },
-                text = "Bulb Mode"
+                text = "BULB"
             )
 
             endTime?.let {
@@ -593,21 +595,36 @@ fun DurationSliders(
     enabled: Boolean = true,
     onTotalSecondsChangeFinished: () -> Unit = { }
 ) {
-    Column(modifier = modifier) {
-        IntSlider( // Minutes
-            value = totalSeconds / 60,
-            onValueChange = { onTotalSecondsChange((totalSeconds % 60) + 60 * it) },
-            valueRange = 0..59,
-            enabled = enabled,
-            onValueChangeFinished = onTotalSecondsChangeFinished
-        )
-        IntSlider( // Seconds
-            value = totalSeconds % 60,
-            onValueChange = { onTotalSecondsChange(it + 60 * (totalSeconds / 60)) },
-            valueRange = 0..59,
-            enabled = enabled,
-            onValueChangeFinished = onTotalSecondsChangeFinished
-        )
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Minutes", textAlign = TextAlign.End, modifier = Modifier
+                    .defaultMinSize(minWidth = 80.dp)
+                    .padding(end = 8.dp)
+            )
+            IntSlider( // Minutes
+                value = totalSeconds / 60,
+                onValueChange = { onTotalSecondsChange((totalSeconds % 60) + 60 * it) },
+                valueRange = 0..59,
+                enabled = enabled,
+                onValueChangeFinished = onTotalSecondsChangeFinished
+            )
+
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Seconds", textAlign = TextAlign.End, modifier = Modifier
+                    .defaultMinSize(minWidth = 80.dp)
+                    .padding(end = 8.dp)
+            )
+            IntSlider( // Seconds
+                value = totalSeconds % 60,
+                onValueChange = { onTotalSecondsChange(it + 60 * (totalSeconds / 60)) },
+                valueRange = 0..59,
+                enabled = enabled,
+                onValueChangeFinished = onTotalSecondsChangeFinished
+            )
+        }
     }
 }
 
