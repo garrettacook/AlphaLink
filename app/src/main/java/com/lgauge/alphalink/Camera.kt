@@ -66,11 +66,11 @@ private const val LOST: Byte = 0x00
 private const val ACQUIRED: Byte = 0x20
 private const val FAILED: Byte = 0x40
 
-private const val SHUTTER: Byte = -96//0xA0
+private const val SHUTTER: Byte = 0xA0.toByte()
 private const val READY: Byte = 0x00
 private const val ACTIVE: Byte = 0x20
 
-private const val RECORDING: Byte = -43//0xD5
+private const val RECORDING: Byte = 0xD5.toByte()
 private const val STOPPED: Byte = 0x00
 private const val STARTED: Byte = 0x20
 
