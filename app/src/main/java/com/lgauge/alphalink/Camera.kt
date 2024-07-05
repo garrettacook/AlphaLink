@@ -18,9 +18,11 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.ByteBuffer
 import java.time.Instant
 import java.time.LocalDateTime
@@ -54,6 +56,8 @@ private val SHUTTER_HALF_UP = byteArrayOf(1, 0x06)
 private val SHUTTER_FULL_UP = byteArrayOf(1, 0x08)
 private val RECORD_DOWN = byteArrayOf(1, 0x0f)
 private val RECORD_UP = byteArrayOf(1, 0x0e)
+private val AF_DOWN = byteArrayOf(1, 0x15)
+private val AF_UP = byteArrayOf(1, 0x14)
 
 private val REMOTE_CONTROL_INCOMING_CHARACTERISTIC = bluetoothUUID("ff02")
 
@@ -104,10 +108,16 @@ class Camera(private val context: Context, private val gatt: BluetoothGatt) {
         while (coroutineContext.isActive) {
             Log.d(CameraService.TAG, "Trying subscribe...")
             if (subscribeToRemoteControlNotifications()) {
-                Log.d(CameraService.TAG, "Successfully subscribed to remote control notifications from ${gatt.device.alias}")
+                Log.d(
+                    CameraService.TAG,
+                    "Successfully subscribed to remote control notifications from ${gatt.device.alias}"
+                )
                 break
             } else {
-                Log.d(CameraService.TAG, "Failed to subscribe to remote control notifications from ${gatt.device.alias}")
+                Log.d(
+                    CameraService.TAG,
+                    "Failed to subscribe to remote control notifications from ${gatt.device.alias}"
+                )
             }
         }
 
@@ -139,7 +149,10 @@ class Camera(private val context: Context, private val gatt: BluetoothGatt) {
             characteristic.containsProperty(BluetoothGattCharacteristic.PROPERTY_NOTIFY) -> BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
             else -> return false
         }
-        subscribedToRemoteControlNotifications = writeDescriptor(characteristic.getDescriptor(CCCD_UUID), payload) == BluetoothGatt.GATT_SUCCESS
+        subscribedToRemoteControlNotifications = writeDescriptor(
+            characteristic.getDescriptor(CCCD_UUID),
+            payload
+        ) == BluetoothGatt.GATT_SUCCESS
 
         return subscribedToRemoteControlNotifications
     }
@@ -154,7 +167,13 @@ class Camera(private val context: Context, private val gatt: BluetoothGatt) {
     private var focused = false
     private var focusedContinuation: Continuation<Boolean>? = null
 
-    suspend fun onCharacteristicChanged(characteristic: BluetoothGattCharacteristic, value: ByteArray) {
+    private var shutterActive = false
+    private var shutterContinuation: Continuation<Unit>? = null
+
+    suspend fun onCharacteristicChanged(
+        characteristic: BluetoothGattCharacteristic,
+        value: ByteArray
+    ) {
         when (characteristic.uuid) {
             REMOTE_CONTROL_INCOMING_CHARACTERISTIC -> {
                 Log.v(CameraService.TAG, "Remote control notifications: ${value.toHexString()}")
@@ -172,12 +191,24 @@ class Camera(private val context: Context, private val gatt: BluetoothGatt) {
                             continuation?.resume(it)
                         }
                     }
+
                     RECORDING -> {
                         when (value[2]) {
                             STARTED -> true
                             STOPPED -> false
                             else -> null
                         }?.let { _recording.emit(it) }
+                    }
+
+                    SHUTTER -> {
+                        when (value[2]) {
+                            READY -> {}
+                            ACTIVE -> {
+                                val continuation = shutterContinuation
+                                shutterContinuation = null
+                                continuation?.resume(Unit)
+                            }
+                        }
                     }
                 }
             }
@@ -211,14 +242,21 @@ class Camera(private val context: Context, private val gatt: BluetoothGatt) {
     private val writeMutex = Mutex()
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun writeCharacteristic(characteristic: BluetoothGattCharacteristic, value: ByteArray): Int {
+    suspend fun writeCharacteristic(
+        characteristic: BluetoothGattCharacteristic,
+        value: ByteArray
+    ): Int {
         writeMutex.withLock {
             return suspendCoroutine { continuation ->
                 if (writeContinuation != null) {
                     Log.w(CameraService.TAG, "Overriding write continuation")
                 }
                 writeContinuation = continuation
-                gatt.writeCharacteristic(characteristic, value, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
+                gatt.writeCharacteristic(
+                    characteristic,
+                    value,
+                    BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                )
             }
         }
     }
@@ -256,26 +294,60 @@ class Camera(private val context: Context, private val gatt: BluetoothGatt) {
     // only call if current coroutine holds the remoteControlMutex lock
     private suspend fun waitForFocus(): Boolean {
         return if (focused) true else
-        suspendCoroutine { continuation ->
-            if (focusedContinuation != null) {
-                Log.w(CameraService.TAG, "Overriding focused continuation")
+            suspendCancellableCoroutine { continuation ->
+                if (focusedContinuation != null) {
+                    Log.w(CameraService.TAG, "Overriding focused continuation")
+                }
+                focusedContinuation = continuation
+
+                continuation.invokeOnCancellation {
+                    focusedContinuation = null
+                }
             }
-            focusedContinuation = continuation
+    }
+
+    private suspend fun waitForShutter() {
+        if (shutterActive) return
+        suspendCancellableCoroutine { continuation ->
+            if (shutterContinuation != null) {
+                Log.w(CameraService.TAG, "Overriding shutter continuation")
+            }
+            shutterContinuation = continuation
+
+            continuation.invokeOnCancellation {
+                shutterContinuation = null
+            }
         }
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun shutter(tryFull: Boolean = true): Boolean {
-        Log.d(CameraService.TAG, "${if (tryFull) "Shutter" else "Focus"} ${gatt.device.alias}")
+    suspend fun focus(): Boolean {
+        Log.d(CameraService.TAG, "Focus ${gatt.device.alias}")
+
+        return writeRemoteControlCodes {
+            if (it(AF_DOWN) == BluetoothGatt.GATT_SUCCESS) {
+                val focused = withTimeoutOrNull(1500) {
+                    waitForFocus()
+                } ?: false
+                it(AF_UP)
+                focused
+            } else {
+                false
+            }
+        }
+    }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun shutter(): Boolean {
+        Log.d(CameraService.TAG, "Shutter ${gatt.device.alias}")
 
         return writeRemoteControlCodes {
             if (it(SHUTTER_HALF_DOWN) == BluetoothGatt.GATT_SUCCESS) {
-                val focused = waitForFocus()
-                val full = focused && tryFull
-                if (full) it(SHUTTER_FULL_DOWN)
+                it(SHUTTER_FULL_DOWN)
+                waitForShutter()
                 it(SHUTTER_HALF_UP)
-                if (full) it(SHUTTER_FULL_UP)
-                focused
+                it(SHUTTER_FULL_UP)
+                true
             } else {
                 false
             }
@@ -287,9 +359,12 @@ class Camera(private val context: Context, private val gatt: BluetoothGatt) {
         Log.d(CameraService.TAG, "Record ${gatt.device.alias}")
 
         return writeRemoteControlCodes {
-            it(RECORD_DOWN)
-            it(RECORD_UP)
-            true
+            if (it(RECORD_DOWN) == BluetoothGatt.GATT_SUCCESS) {
+                it(RECORD_UP)
+                true
+            } else {
+                false
+            }
         }
     }
 
@@ -330,7 +405,7 @@ class Camera(private val context: Context, private val gatt: BluetoothGatt) {
 
 }
 
-private fun generateBytes(location: Location) : ByteArray {
+private fun generateBytes(location: Location): ByteArray {
     val timeZoneId = ZoneId.systemDefault()
 
     val paddingBytes = ByteArray(65)
@@ -354,7 +429,13 @@ private fun generateBytes(location: Location) : ByteArray {
     currentBytePosition += dateBytes.size
     System.arraycopy(paddingBytes, 0, combinedBytes, currentBytePosition, paddingBytes.size)
     currentBytePosition += paddingBytes.size
-    System.arraycopy(timeZoneOffsetBytes, 0, combinedBytes, currentBytePosition, timeZoneOffsetBytes.size)
+    System.arraycopy(
+        timeZoneOffsetBytes,
+        0,
+        combinedBytes,
+        currentBytePosition,
+        timeZoneOffsetBytes.size
+    )
     currentBytePosition += timeZoneOffsetBytes.size
     System.arraycopy(dstOffsetBytes, 0, combinedBytes, currentBytePosition, dstOffsetBytes.size)
 
@@ -387,9 +468,13 @@ fun getConvertedDate(): ByteArray {
     val yearBytes = currentDateTime.year.toShort().toByteArray()
 
     return byteArrayOf(
-        yearBytes[0], yearBytes[1],
-        currentDateTime.monthValue.toByte(), currentDateTime.dayOfMonth.toByte(),
-        currentDateTime.hour.toByte(), currentDateTime.minute.toByte(), currentDateTime.second.toByte()
+        yearBytes[0],
+        yearBytes[1],
+        currentDateTime.monthValue.toByte(),
+        currentDateTime.dayOfMonth.toByte(),
+        currentDateTime.hour.toByte(),
+        currentDateTime.minute.toByte(),
+        currentDateTime.second.toByte()
     )
 }
 

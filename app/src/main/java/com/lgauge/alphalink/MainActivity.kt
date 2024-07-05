@@ -463,9 +463,9 @@ fun RemoteControlButtons(camera: Camera?, modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             RemoteControlButton(
-                text = "Focus",
+                text = "AF-ON",
                 enabled = enabled,
-                onClick = { callCamera { it.shutter(tryFull = false) } }
+                onClick = { callCamera { it.focus() } }
             )
             RemoteControlButton(
                 text = "Shutter",
