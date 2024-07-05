@@ -25,7 +25,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.ByteBuffer
 import java.time.Instant
-import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.UUID
@@ -448,8 +447,7 @@ fun getConvertedDstOffset(timezoneId: ZoneId): ByteArray {
 }
 
 fun getConvertedTimeZoneOffset(timezoneId: ZoneId): ByteArray {
-    val dt = LocalDateTime.now()
-    val offsetMin = timezoneId.rules.getOffset(dt).totalSeconds / 60
+    val offsetMin = timezoneId.rules.getStandardOffset(Instant.now()).totalSeconds / 60
     return offsetMin.toShort().toByteArray()
 }
 
