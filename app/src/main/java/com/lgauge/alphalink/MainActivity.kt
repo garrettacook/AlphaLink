@@ -457,6 +457,10 @@ fun RemoteControlButtons(camera: Camera?, modifier: Modifier = Modifier) {
         mutableStateOf(false)
     }
 
+    val shutterActive by camera?.shutterActive?.collectAsState() ?: remember {
+        mutableStateOf(false)
+    }
+
     Column(modifier = modifier) {
         BulbModeSettings(modifier = Modifier.padding(horizontal = 16.dp))
 
@@ -470,12 +474,12 @@ fun RemoteControlButtons(camera: Camera?, modifier: Modifier = Modifier) {
                 onClick = { callCamera { it.focus() } }
             )
             RemoteControlButton(
-                text = "Shutter",
+                text = if (shutterActive) "Wait\nor End\nBULB" else "Shutter",
                 enabled = enabled,
                 onClick = { callCamera { it.shutter() } },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
-                    contentColor = Color.Black
+                    containerColor = if (shutterActive) Color.DarkGray else Color.White,
+                    contentColor = if (shutterActive) Color.White else Color.Black
                 )
             )
             RemoteControlButton(
@@ -507,7 +511,7 @@ fun RemoteControlButton(
         enabled = enabled,
         onClick = onClick
     ) {
-        Text(text, color = LocalContentColor.current)
+        Text(text, textAlign = TextAlign.Center, color = LocalContentColor.current)
     }
 }
 
@@ -560,7 +564,7 @@ fun BulbModeSettings(modifier: Modifier = Modifier) {
                     .clickable {
                         endTime = SystemClock.elapsedRealtime() + 1000 * duration
                     },
-                text = "BULB"
+                text = "BULB Timer"
             )
 
             endTime?.let {

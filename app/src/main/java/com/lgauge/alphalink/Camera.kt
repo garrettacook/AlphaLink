@@ -86,6 +86,8 @@ class Camera(private val context: Context, private val gatt: BluetoothGatt) {
 
     private val _recording = MutableStateFlow(false)
     val recording = _recording.asStateFlow()
+    private var _shutterActive = MutableStateFlow(false)
+    val shutterActive = _shutterActive.asStateFlow()
 
     private val _locationUpdatesEnabled = MutableStateFlow(false)
     val locationUpdatesEnabled = _locationUpdatesEnabled.asStateFlow()
@@ -166,8 +168,7 @@ class Camera(private val context: Context, private val gatt: BluetoothGatt) {
     private var focused = false
     private var focusedContinuation: Continuation<Boolean>? = null
 
-    private var shutterActive = false
-    private var shutterContinuation: Continuation<Unit>? = null
+    private var shutterContinuation: Continuation<Boolean>? = null
 
     suspend fun onCharacteristicChanged(
         characteristic: BluetoothGattCharacteristic,
@@ -201,12 +202,14 @@ class Camera(private val context: Context, private val gatt: BluetoothGatt) {
 
                     SHUTTER -> {
                         when (value[2]) {
-                            READY -> {}
-                            ACTIVE -> {
-                                val continuation = shutterContinuation
-                                shutterContinuation = null
-                                continuation?.resume(Unit)
-                            }
+                            READY -> false
+                            ACTIVE -> true
+                            else -> null
+                        }?.let {
+                            val continuation = shutterContinuation
+                            shutterContinuation = null
+                            continuation?.resume(it)
+                            _shutterActive.emit(it)
                         }
                     }
                 }
@@ -305,9 +308,9 @@ class Camera(private val context: Context, private val gatt: BluetoothGatt) {
             }
     }
 
-    private suspend fun waitForShutter() {
-        if (shutterActive) return
-        suspendCancellableCoroutine { continuation ->
+    // only call if current coroutine holds the remoteControlMutex lock
+    private suspend fun waitForShutter(): Boolean {
+        return suspendCancellableCoroutine { continuation ->
             if (shutterContinuation != null) {
                 Log.w(CameraService.TAG, "Overriding shutter continuation")
             }
@@ -343,7 +346,9 @@ class Camera(private val context: Context, private val gatt: BluetoothGatt) {
         return writeRemoteControlCodes {
             if (it(SHUTTER_HALF_DOWN) == BluetoothGatt.GATT_SUCCESS) {
                 it(SHUTTER_FULL_DOWN)
-                waitForShutter()
+                withTimeoutOrNull(1500) {
+                    waitForShutter()
+                }
                 it(SHUTTER_HALF_UP)
                 it(SHUTTER_FULL_UP)
                 true
