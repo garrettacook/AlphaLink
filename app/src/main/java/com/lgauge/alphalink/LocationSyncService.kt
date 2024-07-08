@@ -10,8 +10,11 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
+import android.widget.Toast
 import androidx.annotation.RequiresPermission
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -121,6 +124,13 @@ class LocationSyncService : Service() {
         val text = if (connectedCameras?.isEmpty() != false) "No cameras connected" else {
             connectedCameras.joinToString("\n") {
                 "${it}: ${if (it.address in sentTo) "Synced" else "Not synced!"}"
+            }
+        }
+
+        if ((sentTo - previousSentTo).isNotEmpty()) {
+            // Sent to new camera
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(this, "Location info may not work when 'Bluetooth Rmt Ctrl' is on.", Toast.LENGTH_LONG).show()
             }
         }
 
