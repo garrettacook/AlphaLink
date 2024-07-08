@@ -118,13 +118,16 @@ class LocationSyncService : Service() {
     private fun updateNotification(sentTo: Set<String>) {
         val connectedCameras = cameraService?.getCameras()?.sortedBy { it.toString() }
 
+        val text = if (connectedCameras?.isEmpty() != false) "No cameras connected" else {
+            connectedCameras.joinToString("\n") {
+                "${it}: ${if (it.address in sentTo) "Synced" else "Not synced!"}"
+            }
+        }
+
         notificationManager.notify(NOTIFICATION_ID, notificationBuilder()
             .setOnlyAlertOnce(sentTo == previousSentTo)
-            .setContentText(if (connectedCameras?.isEmpty() != false) "No camera connected" else {
-                connectedCameras.joinToString("\n") {
-                    "${it}: ${if (it.address in sentTo) "Synced" else "Not synced!"}"
-                }
-            })
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .build()
         )
         previousSentTo = sentTo
