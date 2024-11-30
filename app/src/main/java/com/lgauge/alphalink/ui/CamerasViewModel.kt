@@ -3,9 +3,12 @@ package com.lgauge.alphalink.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.util.Log
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.annotation.RequiresPermission
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -26,10 +29,12 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
+private const val TAG = "CamerasViewModel"
+
 private const val TICKET_HOLDER = "UI"
 
 class CamerasViewModel(
-    application: AlphaLinkApplication,
+    private val application: AlphaLinkApplication,
     private val companionDevicesRepository: CompanionDevicesRepository,
     private val cameraRepository: CameraRepository,
     private val userPreferenceRepository: UserPreferenceRepository
@@ -72,12 +77,23 @@ class CamerasViewModel(
         userPreferenceRepository.isLocationSyncEnabled(infos.map { it.address!! })
     }.map { enabled -> enabled.values.any { it } }
 
+    private fun isPermissionGranted(permission: String): Boolean {
+        return ContextCompat.checkSelfPermission(application, permission) == PERMISSION_GRANTED
+    }
+
     init {
         viewModelScope.launch {
             val intent = Intent(application, LocationSyncService::class.java)
             anyLocationSyncEnabled.collect { enabled ->
                 if (enabled) {
-                    application.startForegroundService(intent)
+                    if (isPermissionGranted(Manifest.permission.BLUETOOTH_CONNECT) && isPermissionGranted(
+                            Manifest.permission.ACCESS_FINE_LOCATION
+                        )
+                    ) {
+                        application.startForegroundService(intent)
+                    } else {
+                        Log.w(TAG, "Cannot start location sync service due to missing permissions")
+                    }
                 } else {
                     application.stopService(intent)
                 }
