@@ -67,12 +67,8 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
         @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             Log.d(TAG, "onConnectionStateChange(${gatt.device.address}, $status, $newState)")
-            if (status != GATT_SUCCESS) {
-                Log.w(TAG, "onConnectionStateChange status: $status")
-                return
-            }
 
-            if (newState == STATE_CONNECTED) {
+            if (status == GATT_SUCCESS && newState == STATE_CONNECTED) {
                 _connected.value = true
                 if (!gatt.discoverServices()) {
                     Log.w(TAG, "Failed to start service discovery!")
