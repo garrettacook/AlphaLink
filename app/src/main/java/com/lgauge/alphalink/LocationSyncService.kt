@@ -151,6 +151,12 @@ class LocationSyncService : Service() {
             }
         }
 
+        scope.launch {
+            application.cameraRepository.servicesDiscovered.collectLatest {
+                pushLastLocation()
+            }
+        }
+
         startLocationUpdates()
         return START_STICKY
     }
