@@ -1,0 +1,135 @@
+package com.lgauge.alphalink.data
+
+import android.Manifest
+import android.location.Location
+import androidx.annotation.RequiresPermission
+import com.lgauge.alphalink.data.bluetooth.SonyCameraBluetoothDataSource
+import com.lgauge.alphalink.data.bluetooth.requireBluetoothAddress
+import com.lgauge.alphalink.data.model.CameraState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+class CameraRepository(
+    private val scope: CoroutineScope,
+    private val dataSourceFactory: (String) -> SonyCameraBluetoothDataSource
+) {
+
+    private val ticketMutex = Mutex()
+    private val tickets = mutableMapOf<String, MutableSet<String>>()
+    private val dataSources = MutableStateFlow(mapOf<String, SonyCameraBluetoothDataSource>())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val servicesDiscovered = dataSources.map { sources ->
+        sources.map { (key, value) ->
+            value.servicesDiscovered.filter { it }.map { key }
+        }
+    }.flatMapLatest { it.merge() }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val cameras: StateFlow<Map<String, CameraState>> = dataSources.map { sources ->
+        sources.map { (key, value) ->
+            combine(
+                value.connected,
+                value.shutterActive,
+                value.recording
+            ) { connected, shutterActive, recording ->
+                CameraState(key, value.getName(), connected, shutterActive, recording)
+            }
+        }
+    }.flatMapLatest { stateFlows ->
+        combine(stateFlows) { it.associateBy(CameraState::address) }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun addTicket(address: String, holder: String) {
+        requireBluetoothAddress(address)
+        ticketMutex.withLock {
+            tickets.computeIfAbsent(address, ::mutableSetOf)
+            tickets[address]!!.add(holder)
+
+            dataSources.updateAndGet {
+                if (address !in it) {
+                    it + (address to dataSourceFactory(address))
+                } else it
+            }[address]?.connect(true)
+        }
+    }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun removeTicket(address: String, holder: String) {
+        requireBluetoothAddress(address)
+        ticketMutex.withLock {
+            tickets[address]?.remove(holder)
+
+            if (tickets[address]?.isEmpty() == true) {
+                tickets.remove(address)
+
+                dataSources.getAndUpdate { it - address }[address]?.close()
+            }
+        }
+    }
+
+    private inline fun <T> dataSourceCall(
+        address: String,
+        default: T,
+        function: SonyCameraBluetoothDataSource.() -> T
+    ): T {
+        return dataSources.value[address]?.let(function) ?: default
+    }
+
+    private inline fun dataSourceCall(
+        address: String,
+        function: SonyCameraBluetoothDataSource.() -> Boolean
+    ): Boolean {
+        return dataSourceCall(address, false, function)
+    }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun enableLocationUpdates(address: String, enable: Boolean = true): Boolean {
+        return dataSourceCall(address) {
+            enableLocationUpdates(enable)
+        }
+    }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun updateLocation(address: String, location: Location): Boolean {
+        return dataSourceCall(address) {
+            updateLocation(location)
+        }
+    }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun focus(address: String): Boolean {
+        return dataSourceCall(address) {
+            focus()
+        }
+    }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun shutter(address: String): Boolean {
+        return dataSourceCall(address) {
+            shutter()
+        }
+    }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun toggleRecording(address: String): Boolean {
+        return dataSourceCall(address) {
+            toggleRecording()
+        }
+    }
+
+}

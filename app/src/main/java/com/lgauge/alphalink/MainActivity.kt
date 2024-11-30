@@ -1,31 +1,15 @@
 package com.lgauge.alphalink
 
 import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.bluetooth.le.ScanFilter
-import android.companion.AssociationInfo
-import android.companion.AssociationRequest
-import android.companion.BluetoothLeDeviceFilter
-import android.companion.CompanionDeviceManager
-import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
-import android.content.IntentSender
-import android.content.ServiceConnection
-import android.content.pm.PackageManager
+import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.media.AudioManager
 import android.media.ToneGenerator
-import android.net.MacAddress
 import android.os.Bundle
-import android.os.IBinder
 import android.os.SystemClock
-import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
@@ -68,9 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,193 +67,46 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.app.ActivityCompat
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
-import androidx.lifecycle.lifecycleScope
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.google.accompanist.permissions.ExperimentalPermissionsApi
+import com.google.accompanist.permissions.isGranted
+import com.google.accompanist.permissions.rememberPermissionState
+import com.lgauge.alphalink.ui.CameraUiState
+import com.lgauge.alphalink.ui.CamerasViewModel
+import com.lgauge.alphalink.ui.ConnectionState
+import com.lgauge.alphalink.ui.SyncState
 import com.lgauge.alphalink.ui.theme.AlphaLinkTheme
 import com.lgauge.alphalink.ui.theme.Bluetooth
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-const val SONY_MANUFACTURER_ID = 0x012d
-private val CAMERA_HEADER = byteArrayOf(0x03, 0x00)
-
-val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
-
 class MainActivity : ComponentActivity() {
-
-    companion object {
-        const val LOCATION_SERVICE_CHANNEL_ID = "LOCATION_SERVICE"
-    }
-
-    private val notificationManager by lazy {
-        getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-    }
-
-    private fun createNotificationChannels() {
-        notificationManager.createNotificationChannel(
-            NotificationChannel(
-                LOCATION_SERVICE_CHANNEL_ID,
-                "Location Sync Service",
-                NotificationManager.IMPORTANCE_DEFAULT
-            )
-        )
-    }
-
-    private val deviceManager: CompanionDeviceManager by lazy {
-        getSystemService(COMPANION_DEVICE_SERVICE) as CompanionDeviceManager
-    }
-
-    private var cameraService: CameraService? by mutableStateOf(null)
-
-    private val serviceConnection: ServiceConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName, service: IBinder) {
-            cameraService = (service as CameraService.LocalBinder).getService()
-        }
-
-        override fun onServiceDisconnected(name: ComponentName) {
-            cameraService = null
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        createNotificationChannels()
-
-        val cameraServiceIntent = Intent(this, CameraService::class.java)
-        bindService(cameraServiceIntent, serviceConnection, BIND_AUTO_CREATE)
-
-        lifecycleScope.launch {
-            dataStore.data.collect { updateLocationService(it) }
-        }
-
-//        lifecycleScope.launch {
-//            dataStore.edit {
-//                deviceManager.myAssociations.forEach { association ->
-//                    it.remove(orderKey(association))
-//                }
-//            }
-//        }
 
         //enableEdgeToEdge()
         setContent {
             AlphaLinkTheme {
-                Devices(deviceManager, cameraService, onDevicesUpdated = {
-                    lifecycleScope.launch {
-                        updateLocationService(dataStore.data.first())
-                    }
-                })
+                Devices()
             }
         }
     }
-
-    private fun updateLocationService(preferences: Preferences) {
-        Log.d("updateLocationService", "Updating...")
-        val intent = Intent(this, LocationSyncService::class.java)
-
-        for (association in deviceManager.myAssociations) {
-            val key = booleanPreferencesKey(association.deviceMacAddress.toString().uppercase())
-            if (preferences[key] == true) {
-                if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                    && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-                ) {
-                    Log.d("updateLocationService", "Starting service")
-                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
-                    startForegroundService(intent)
-                } else {
-                    Log.w("updateLocationService", "Missing permission")
-                }
-                return
-            }
-        }
-
-        Log.d("updateLocationService", "Stopping service")
-        stopService(intent)
-    }
-
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Devices(
-    deviceManager: CompanionDeviceManager,
-    cameraService: CameraService?,
-    onDevicesUpdated: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    camerasViewModel: CamerasViewModel = viewModel(factory = CamerasViewModel.Factory)
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
-    val intentSenderLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+    val cameras by camerasViewModel.cameras.collectAsStateWithLifecycle(emptyMap())
 
-        }
-
-    var bluetoothConnectGranted: Boolean by remember {
-        mutableStateOf(
-            context.checkSelfPermission(
-                Manifest.permission.BLUETOOTH_CONNECT
-            ) == PackageManager.PERMISSION_GRANTED
-        )
-    }
-
-    val bluetoothConnectRequestLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission())
-        { bluetoothConnectGranted = it }
-
-    var associations by remember {
-        mutableStateOf(deviceManager.myAssociations.toList())
-    }
-
-    var selectedAddress: MacAddress? by rememberSaveable {
+    var selectedAddress: String? by rememberSaveable {
         mutableStateOf(null)
-    }
-
-    var camera: Camera? by remember {
-        mutableStateOf(null)
-    }
-
-    LaunchedEffect(cameraService, selectedAddress, bluetoothConnectGranted) {
-        selectedAddress?.let { address ->
-            cameraService?.let {
-                if (context.checkSelfPermission(
-                        Manifest.permission.BLUETOOTH_CONNECT
-                    ) == PackageManager.PERMISSION_GRANTED
-                ) {
-                    val flow = it.connect(address.toString())
-                    camera = flow.value
-                    launch {
-                        flow.collect { camera = it }
-                    }
-                } else {
-                    bluetoothConnectRequestLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
-                }
-            }
-        } ?: run {
-            camera = null
-        }
-    }
-
-    if (cameraService != null && selectedAddress != null) {
-        LaunchedEffect(bluetoothConnectGranted) {
-            if (context.checkSelfPermission(
-                    Manifest.permission.BLUETOOTH_CONNECT
-                ) == PackageManager.PERMISSION_GRANTED
-            ) {
-                cameraService.connect(selectedAddress.toString())
-            } else {
-                bluetoothConnectRequestLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
-            }
-        }
     }
 
     Scaffold(modifier = modifier,
@@ -292,189 +127,89 @@ fun Devices(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-//                actions = {
-//                    Text("Enabled")
-//                    LocationServiceSwitch(modifier = Modifier.padding(start = 8.dp, end = 20.dp))
-//                }
             )
         },
         bottomBar = {
-            key(bluetoothConnectGranted) {
-                RemoteControlButtons(
-                    modifier = Modifier
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .padding(8.dp),
-                    camera = camera
-                )
+
+            val context = LocalContext.current
+            suspend fun tryCall(method: suspend CamerasViewModel.(String) -> Boolean): Boolean {
+                return selectedAddress?.let {
+                    if (ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.BLUETOOTH_CONNECT
+                        ) == PERMISSION_GRANTED
+                    ) {
+                        method(camerasViewModel, it)
+                    } else null
+                } ?: false
             }
+
+            RemoteControlButtons(
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(8.dp),
+                camera = selectedAddress?.let { cameras[it] },
+                focus = { tryCall { focus(it) } },
+                shutter = { tryCall { shutter(it) } },
+                record = { tryCall { record(it) } }
+            )
         },
         floatingActionButtonPosition = FabPosition.Center,
         floatingActionButton = {
-            FloatingActionButton(onClick = {
-                val pairingRequest = AssociationRequest.Builder()
-                    .addDeviceFilter(
-                        BluetoothLeDeviceFilter.Builder()
-                            .setScanFilter(
-                                ScanFilter.Builder()
-                                    .setManufacturerData(SONY_MANUFACTURER_ID, CAMERA_HEADER)
-                                    .build()
-                            )
-                            .build()
-                    )
-                    .build()
+            val launcher =
+                rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
 
-                deviceManager.associate(
-                    pairingRequest,
-                    object : CompanionDeviceManager.Callback() {
-                        override fun onAssociationPending(intentSender: IntentSender) {
-                            intentSenderLauncher.launch(
-                                IntentSenderRequest.Builder(intentSender).build()
-                            )
-                        }
-
-                        override fun onAssociationCreated(newAssociation: AssociationInfo) {
-//                            for (association in deviceManager.myAssociations) {
-//                                if (association.deviceMacAddress == newAssociation.deviceMacAddress) {
-//                                    deviceManager.disassociate(newAssociation.id)
-//                                    Toast.makeText(context, "Device already associated", Toast.LENGTH_SHORT).show()
-//                                    return
-//                                }
-//                            }
-                            associations += newAssociation
-                            onDevicesUpdated()
-                            Log.d(
-                                "AlphaLink Debug",
-                                "Start observing ${newAssociation.deviceMacAddress.toString()} (${newAssociation.displayName})"
-                            )
-                            deviceManager.startObservingDevicePresence(newAssociation.deviceMacAddress.toString())
-                        }
-
-                        override fun onFailure(error: CharSequence?) {
-                            scope.launch {
-                                Toast.makeText(
-                                    context,
-                                    "Failed to create association",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                    },
-                    null
-                )
-            }) {
+                }
+            FloatingActionButton(onClick = { camerasViewModel.addDevice(launcher) }) {
                 Icon(Icons.Filled.Add, "Add device")
             }
         },
         content = { innerPadding ->
             Column(modifier = Modifier.padding(innerPadding)) {
-
-                DeviceList(associations, cameraService,
-                    selectedAddress, selectDevice = { selectedAddress = it },
-                    disconnectDevice = { address ->
-                        address?.let { scope.launch {
-                            cameraService?.close(it.toString())
-                        } }
-                    },
-                    removeDevice = {
-                        Log.d(
-                            "AlphaLink Debug",
-                            "Stop observing ${it.deviceMacAddress.toString()} (${it.displayName})"
-                        )
-                        deviceManager.stopObservingDevicePresence(it.deviceMacAddress.toString())
-                        deviceManager.disassociate(it.id)
-                        associations -= it
-                        onDevicesUpdated()
-                    }
+                val sortedCameras by camerasViewModel.sortedCameras.collectAsStateWithLifecycle(
+                    emptyList()
                 )
 
+                DeviceList(
+                    cameras = sortedCameras,
+                    selectedDevice = selectedAddress,
+                    selectDevice = { selectedAddress = it },
+                    removeDevice = { camerasViewModel.removeDevice(it) },
+                    setLocationSyncEnabled = { address, enabled ->
+                        camerasViewModel.setLocationSyncEnabled(address, enabled)
+                    }
+                )
             }
         }
     )
 }
 
+@OptIn(ExperimentalPermissionsApi::class)
 @Composable
-fun LocationServiceSwitch(modifier: Modifier = Modifier) {
+fun RemoteControlButtons(
+    camera: CameraUiState?,
+    modifier: Modifier = Modifier,
+    focus: suspend () -> Boolean,
+    shutter: suspend () -> Boolean,
+    record: suspend () -> Boolean
+) {
+    val bluetoothPermissionState = rememberPermissionState(Manifest.permission.BLUETOOTH_CONNECT)
+    val enabled = camera != null && bluetoothPermissionState.status.isGranted
+
     val context = LocalContext.current
-
-    val intent = Intent(context, LocationSyncService::class.java)
-
-    val key = booleanPreferencesKey("LOCATION_SERVICE_ENABLED")
-    val enabledFlow = context.dataStore.data.map { preferences ->
-        preferences[key] == true
-    }
-
-    val enabled by enabledFlow.collectAsState(initial = false)
-
-    fun isLocationPermissionGranted(): Boolean = context.checkSelfPermission(
-        Manifest.permission.ACCESS_FINE_LOCATION
-    ) == PackageManager.PERMISSION_GRANTED
-
-    LaunchedEffect(context) {
-        if (enabledFlow.first() && isLocationPermissionGranted()) {
-            context.startForegroundService(intent)
-        } else {
-            context.stopService(intent)
-        }
+    fun onError(message: String) {
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        ToneGenerator(AudioManager.STREAM_MUSIC, 100)
+            .startTone(ToneGenerator.TONE_PROP_NACK)
     }
 
     val scope = rememberCoroutineScope()
-    fun editEnabled(value: Boolean) {
+    fun tryCall(errorMessage: String, function: suspend () -> Boolean) {
         scope.launch {
-            context.dataStore.edit { preferences ->
-                preferences[key] = value
+            if (!function()) {
+                onError(errorMessage)
             }
         }
-    }
-
-    val locationPermissionRequestLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission())
-        { editEnabled(true) }
-
-    Switch(modifier = modifier,
-        checked = enabled, onCheckedChange = {
-            if (enabled) {
-                editEnabled(false)
-                context.stopService(intent)
-            } else {
-                if (isLocationPermissionGranted()) {
-                    editEnabled(true)
-                    context.startForegroundService(intent)
-                } else {
-                    locationPermissionRequestLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-                }
-            }
-        }
-    )
-}
-
-@Composable
-fun RemoteControlButtons(camera: Camera?, modifier: Modifier = Modifier) {
-    val enabled = camera != null && ActivityCompat.checkSelfPermission(
-        LocalContext.current,
-        Manifest.permission.BLUETOOTH_CONNECT
-    ) == PackageManager.PERMISSION_GRANTED
-
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    fun callCamera(method: suspend (Camera) -> Boolean) {
-        camera?.let {
-            scope.launch {
-                if (!method(it)) {
-                    Toast.makeText(context, "Focus failed", Toast.LENGTH_SHORT).show()
-                    ToneGenerator(AudioManager.STREAM_MUSIC, 100)
-                        .startTone(ToneGenerator.TONE_PROP_NACK)
-                }
-            }
-        }
-    }
-
-    val recording by camera?.recording?.collectAsState() ?: remember {
-        mutableStateOf(false)
-    }
-
-    val shutterActive by camera?.shutterActive?.collectAsState() ?: remember {
-        mutableStateOf(false)
     }
 
     Column(modifier = modifier) {
@@ -487,21 +222,25 @@ fun RemoteControlButtons(camera: Camera?, modifier: Modifier = Modifier) {
             RemoteControlButton(
                 text = "AF-ON",
                 enabled = enabled,
-                onClick = { callCamera { it.focus() } }
+                onClick = { tryCall("Focus failed", focus) }
             )
+
+            val shutterActive = camera?.shutterActive == true
             RemoteControlButton(
                 text = if (shutterActive) "Wait\nor End\nBULB" else "Shutter",
                 enabled = enabled,
-                onClick = { callCamera { it.shutter() } },
+                onClick = { tryCall("Shutter failed", shutter) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (shutterActive) Color.DarkGray else Color.White,
                     contentColor = if (shutterActive) Color.White else Color.Black
                 )
             )
+
+            val recording = camera?.recording == true
             RemoteControlButton(
                 text = if (recording) "Stop" else "Record",
                 enabled = enabled,
-                onClick = { callCamera { it.toggleRecording() } },
+                onClick = { tryCall("Record failed", record) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (recording) Color.DarkGray else Color.Red,
                     contentColor = Color.White
@@ -531,30 +270,9 @@ fun RemoteControlButton(
     }
 }
 
-fun Long.secondsUntilElapsedRealtime(): Long = (this - SystemClock.elapsedRealtime()) / 1000
-
-@Composable
-fun CountdownTimer(endTime: Long, onEnd: () -> Unit, content: @Composable (Int) -> Unit) {
-    var secondsRemaining: Int by remember(endTime) {
-        mutableIntStateOf(endTime.secondsUntilElapsedRealtime().toInt().coerceAtLeast(0))
-    }
-
-    LaunchedEffect(endTime) {
-        while (true) {
-            delay(1000)
-            if (--secondsRemaining < 0) {
-                onEnd()
-                cancel()
-            }
-        }
-    }
-
-    content(secondsRemaining.coerceAtLeast(0))
-}
-
 @Composable
 fun DurationText(modifier: Modifier = Modifier, totalSeconds: Int) {
-    Text(text = "%02d:%02d".format(totalSeconds / 60, totalSeconds % 60))
+    Text(modifier = modifier, text = "%02d:%02d".format(totalSeconds / 60, totalSeconds % 60))
 }
 
 @Composable
@@ -608,6 +326,27 @@ fun BulbModeSettings(modifier: Modifier = Modifier) {
     }
 }
 
+fun Long.secondsUntilElapsedRealtime(): Long = (this - SystemClock.elapsedRealtime()) / 1000
+
+@Composable
+fun CountdownTimer(endTime: Long, onEnd: () -> Unit, content: @Composable (Int) -> Unit) {
+    var secondsRemaining: Int by remember(endTime) {
+        mutableIntStateOf(endTime.secondsUntilElapsedRealtime().toInt())
+    }
+
+    LaunchedEffect(endTime) {
+        while (true) {
+            delay(1000)
+            if (--secondsRemaining < 0) {
+                onEnd()
+                cancel()
+            }
+        }
+    }
+
+    content(secondsRemaining.coerceAtLeast(0))
+}
+
 @Composable
 fun DurationSliders(
     modifier: Modifier = Modifier,
@@ -615,7 +354,7 @@ fun DurationSliders(
     enabled: Boolean = true,
     onTotalSecondsChangeFinished: () -> Unit = { }
 ) {
-    Column {
+    Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "Minutes", textAlign = TextAlign.End, modifier = Modifier
@@ -666,19 +405,15 @@ fun IntSlider(
     )
 }
 
-private fun orderKey(association: AssociationInfo): Preferences.Key<Int> {
-    return intPreferencesKey("order_${association.deviceMacAddress}")
-}
-
 @Composable
 fun DeviceList(
-    associations: List<AssociationInfo>, cameraService: CameraService?,
-    selectedDevice: MacAddress?, selectDevice: (MacAddress?) -> Unit,
-    disconnectDevice: (MacAddress?) -> Unit,
-    removeDevice: (AssociationInfo) -> Unit,
+    cameras: List<CameraUiState>,
+    selectedDevice: String?, selectDevice: (String?) -> Unit,
+    removeDevice: (String) -> Unit,
+    setLocationSyncEnabled: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (associations.isEmpty()) {
+    if (cameras.isEmpty()) {
         Box(
             modifier = modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
@@ -686,76 +421,30 @@ fun DeviceList(
             Text("No devices")
         }
     } else {
-
-        val dataStore = LocalContext.current.dataStore
-        val preferences by dataStore.data.collectAsState(null)
-
-        val scope = rememberCoroutineScope()
-        fun reorder(association: AssociationInfo, delta: Int) {
-            scope.launch {
-                dataStore.edit {
-                    val key = orderKey(association)
-                    it[key] = (it[key] ?: 0) + delta
-                }
-            }
-        }
-
         LazyColumn(modifier = modifier.padding(vertical = 4.dp)) {
-            items(associations.sortedByDescending { preferences?.get(orderKey(it)) }) { association ->
-                val address = association.deviceMacAddress.toString()
-
-                var searching: Boolean by remember {
-                    mutableStateOf(false)
-                }
-
-                var camera: Camera? by remember {
-                    mutableStateOf(null)
-                }
-
-                LaunchedEffect(cameraService) {
-                    cameraService?.getSearchingFlow(address)?.let { flow ->
-                        searching = flow.value
-                        launch {
-                            flow.collect { searching = it }
-                        }
-                    }
-                    cameraService?.getCameraFlow(address)?.let { flow ->
-                        camera = flow.value
-                        launch {
-                            flow.collect { camera = it }
-                        }
-                    }
-                }
-
-                val selected = association.deviceMacAddress == selectedDevice
-                Device(association, camera, searching,
-                    selected = selected,
-                    select = { selectDevice(association.deviceMacAddress) },
+            items(cameras) { camera ->
+                Device(
+                    camera = camera,
+                    selected = camera.address == selectedDevice,
+                    select = { selectDevice(camera.address) },
                     deselect = { selectDevice(null) },
-                    remove = { removeDevice(association) },
-                    disconnect = { disconnectDevice(association.deviceMacAddress) },
-                    reorder = { delta -> reorder(association, delta) }
+                    remove = { removeDevice(camera.address) },
+                    setLocationSyncEnabled = { setLocationSyncEnabled(camera.address, it) }
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun Device(
-    association: AssociationInfo, camera: Camera?, searching: Boolean,
+    camera: CameraUiState,
     selected: Boolean, select: () -> Unit, deselect: () -> Unit,
-    remove: () -> Unit, disconnect: () -> Unit,
-    reorder: (Int) -> Unit,
+    remove: () -> Unit,
+    setLocationSyncEnabled: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-
-    val key = booleanPreferencesKey(association.deviceMacAddress.toString().uppercase())
-    val locationSyncEnabled by context.dataStore.data.map { preferences ->
-        preferences[key] ?: false
-    }.collectAsState(initial = false)
-
     Card(
         modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         onClick = {
@@ -763,9 +452,6 @@ fun Device(
                 select()
             } else {
                 deselect()
-                if (!locationSyncEnabled) {
-                    disconnect()
-                }
             }
         },
         border = if (selected) BorderStroke(4.dp, MaterialTheme.colorScheme.primary) else null
@@ -774,90 +460,61 @@ fun Device(
             modifier = Modifier.padding(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val displayName =
-                association.displayName?.ifBlank { null } ?: association.deviceMacAddress
-
-            val locationUpdatesEnabled by camera?.locationUpdatesEnabled?.collectAsState(false)
-                ?: remember {
-                    mutableStateOf(false)
-                }
-
-            val locationWriteSuccessful by camera?.locationWrite?.collectAsState(false)
-                ?: remember {
-                    mutableStateOf(false)
-                }
-
-            val scope = rememberCoroutineScope()
-
-            IconButton(onClick = { remove() }) {
+            IconButton(onClick = remove) {
                 Icon(Icons.Filled.Delete, "Forget device", tint = Color.Red)
             }
 
             Row(modifier = Modifier.weight(1f)) {
-                Text(displayName.toString(), Modifier.padding(end = 4.dp))
-                if (camera != null) {
-                    Icon(
+                Text(camera.name, Modifier.padding(end = 4.dp))
+                when (camera.connectionState) {
+                    ConnectionState.CONNECTED -> Icon(
                         painterResource(R.drawable.baseline_bluetooth_connected_24),
                         "Connected", tint = Bluetooth
                     )
-                } else if (searching) {
-                    Icon(
+
+                    ConnectionState.SEARCHING -> Icon(
                         painterResource(R.drawable.baseline_bluetooth_searching_24),
                         "Searching", tint = Color.Gray
                     )
+
+                    ConnectionState.DISCONNECTED -> {}
                 }
             }
 
-//            Button(onClick = { reorder(1) }) {
-//                Text("UP")
-//            }
-
-            if (!locationSyncEnabled) {
-                Icon(
+            when (camera.locationSyncState) {
+                SyncState.NOT_SYNCED -> Icon(
                     painterResource(R.drawable.baseline_location_off_24),
                     "Location syncing disabled"
                 )
-            } else if (!locationUpdatesEnabled || !locationWriteSuccessful) {
-                Icon(
+
+                SyncState.SYNCING -> Icon(
                     painterResource(R.drawable.baseline_not_listed_location_24),
                     "Location not synced"
                 )
-            } else {
-                Icon(painterResource(R.drawable.baseline_location_on_24), "Location synced")
+
+                SyncState.SYNCED -> Icon(
+                    painterResource(R.drawable.baseline_location_on_24),
+                    "Location synced"
+                )
             }
 
-            fun editLocationSyncEnabled(enabled: Boolean) {
-                scope.launch {
-                    context.dataStore.edit { preferences ->
-                        preferences[key] = enabled
-                    }
-                }
-            }
-
-            fun isLocationPermissionGranted(): Boolean = context.checkSelfPermission(
-                Manifest.permission.ACCESS_FINE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
-
-            val locationPermissionRequestLauncher =
-                rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission())
-                { editLocationSyncEnabled(true) }
-
-            if (!isLocationPermissionGranted()) {
-                editLocationSyncEnabled(false)
+            val locationPermissionState =
+                rememberPermissionState(Manifest.permission.ACCESS_FINE_LOCATION)
+            val requestPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (granted) setLocationSyncEnabled(true)
             }
 
             Switch(modifier = Modifier.padding(horizontal = 8.dp),
-                checked = locationSyncEnabled, onCheckedChange = {
-                    if (locationSyncEnabled) {
-                        editLocationSyncEnabled(false)
-                        if (!selected) {
-                            disconnect()
-                        }
+                checked = camera.locationSyncEnabled, onCheckedChange = {
+                    if (camera.locationSyncEnabled) {
+                        setLocationSyncEnabled(true)
                     } else {
-                        if (isLocationPermissionGranted()) {
-                            editLocationSyncEnabled(true)
+                        if (locationPermissionState.status.isGranted) {
+                            setLocationSyncEnabled(true)
                         } else {
-                            locationPermissionRequestLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                            requestPermissionLauncher.launch(locationPermissionState.permission)
                         }
                     }
                 }

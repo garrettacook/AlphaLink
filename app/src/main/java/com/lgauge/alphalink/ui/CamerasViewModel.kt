@@ -1,0 +1,124 @@
+package com.lgauge.alphalink.ui
+
+import android.Manifest
+import android.content.Intent
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.IntentSenderRequest
+import androidx.annotation.RequiresPermission
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.lgauge.alphalink.AlphaLinkApplication
+import com.lgauge.alphalink.LocationSyncService
+import com.lgauge.alphalink.data.CameraRepository
+import com.lgauge.alphalink.data.CompanionDevicesRepository
+import com.lgauge.alphalink.data.CompanionDevicesRepository.Companion.address
+import com.lgauge.alphalink.data.UserPreferenceRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+class CamerasViewModel(
+    application: AlphaLinkApplication,
+    private val companionDevicesRepository: CompanionDevicesRepository,
+    private val cameraRepository: CameraRepository,
+    private val userPreferenceRepository: UserPreferenceRepository
+) : AndroidViewModel(application) {
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val cameras: Flow<Map<String, CameraUiState>> =
+        companionDevicesRepository.devices.flatMapLatest { infos ->
+            val associatedInfos = infos.associateBy { it.address!! }
+            combine(
+                userPreferenceRepository.isLocationSyncEnabled(associatedInfos.keys),
+                cameraRepository.cameras
+            ) { locationSyncEnabled, activeCameras ->
+                associatedInfos.mapValues { (address, info) ->
+                    val activeCamera = activeCameras[address]
+                    CameraUiState(
+                        address = address,
+                        name = info.displayName?.toString() ?: address,
+                        connectionState = when (activeCamera?.connected) {
+                            null -> ConnectionState.DISCONNECTED
+                            false -> ConnectionState.SEARCHING
+                            true -> ConnectionState.CONNECTED
+                        },
+                        locationSyncEnabled = locationSyncEnabled[address] ?: false,
+                        locationSyncState = SyncState.NOT_SYNCED, //TODO
+                        shutterActive = activeCamera?.shutterActive == true,
+                        recording = activeCamera?.recording == true,
+                    )
+                }
+            }
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val sortedCameras: Flow<List<CameraUiState>> = cameras.flatMapLatest { cameraStates ->
+        userPreferenceRepository.sortedDevices(cameraStates.values) { it.address }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val anyLocationSyncEnabled = companionDevicesRepository.devices.flatMapLatest { infos ->
+        userPreferenceRepository.isLocationSyncEnabled(infos.map { it.address!! })
+    }.map { enabled -> enabled.values.any { it } }
+
+    init {
+        viewModelScope.launch {
+            val intent = Intent(application, LocationSyncService::class.java)
+            anyLocationSyncEnabled.collect { enabled ->
+                if (enabled) {
+                    application.startForegroundService(intent)
+                } else {
+                    application.stopService(intent)
+                }
+            }
+        }
+    }
+
+    fun addDevice(launcher: ActivityResultLauncher<IntentSenderRequest>) {
+        viewModelScope.launch {
+            companionDevicesRepository.associate(launcher)
+        }
+    }
+
+    fun removeDevice(address: String) {
+        companionDevicesRepository.disassociate(address)
+    }
+
+    fun setLocationSyncEnabled(address: String, enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferenceRepository.setLocationSyncEnabled(address, enabled)
+        }
+    }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun focus(address: String) = cameraRepository.focus(address)
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun shutter(address: String) = cameraRepository.shutter(address)
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun record(address: String) = cameraRepository.toggleRecording(address)
+
+    // Define ViewModel factory in a companion object
+    companion object {
+        val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                //val savedStateHandle = createSavedStateHandle()
+                val application = this[APPLICATION_KEY] as AlphaLinkApplication
+                CamerasViewModel(
+                    application,
+                    application.companionDevicesRepository,
+                    application.cameraRepository,
+                    application.userPreferenceRepository
+                )
+            }
+        }
+    }
+}
