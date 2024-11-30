@@ -2,6 +2,7 @@ package com.lgauge.alphalink.data
 
 import android.Manifest
 import android.location.Location
+import android.util.Log
 import androidx.annotation.RequiresPermission
 import com.lgauge.alphalink.data.bluetooth.SonyCameraBluetoothDataSource
 import com.lgauge.alphalink.data.bluetooth.requireBluetoothAddress
@@ -24,6 +25,8 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+private const val TAG = "CameraRepository"
 
 class CameraRepository(
     private val scope: CoroutineScope,
@@ -65,8 +68,13 @@ class CameraRepository(
         else combine(stateFlows) { it.associateBy(CameraState::address) }
     }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
+    private fun logTickets() {
+        Log.d(TAG, "Tickets: $tickets")
+    }
+
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     suspend fun addTicket(address: String, holder: String) {
+        Log.d(TAG, "addTicket($address, $holder)")
         requireBluetoothAddress(address)
         scope.launch(Dispatchers.Default) {
             ticketMutex.withLock {
@@ -79,11 +87,13 @@ class CameraRepository(
                     } else it
                 }[address]?.connect(true)
             }
+            logTickets()
         }
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     suspend fun removeTicket(address: String, holder: String) {
+        Log.d(TAG, "removeTicket($address, $holder)")
         requireBluetoothAddress(address)
         scope.launch(Dispatchers.Default) {
             ticketMutex.withLock {
@@ -95,11 +105,13 @@ class CameraRepository(
                     dataSources.getAndUpdate { it - address }[address]?.close()
                 }
             }
+            logTickets()
         }
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     suspend fun removeAllTickets(holder: String) {
+        Log.d(TAG, "removeAllTickets($holder)")
         lateinit var tickets: Map<String, Set<String>>
         ticketMutex.withLock {
             tickets = this.tickets
@@ -108,6 +120,7 @@ class CameraRepository(
         for (address in tickets.keys) {
             removeTicket(address, holder)
         }
+        logTickets()
     }
 
     private inline fun <T> dataSourceCall(
