@@ -18,6 +18,7 @@ import android.widget.Toast
 import androidx.annotation.RequiresPermission
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.Granularity
 import com.google.android.gms.location.LocationRequest
@@ -66,16 +67,26 @@ class LocationSyncService : Service() {
             cameraService = camService
             scope.launch {
                 camService.suspendForEachCamera { subscribeToCamera(it) }
-
-                if (checkSelfPermission(
-                    Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-                ) {
-                    deviceManager.myAssociations.forEach {
-                        camService.connect(it.deviceMacAddress.toString())
-                    }
+                scope.launch {
+                    camService.newCameraFlow.collect { subscribeToCamera(it) }
                 }
 
-                camService.newCameraFlow.collect { subscribeToCamera(it) }
+                applicationContext.dataStore.data.collect { preferences ->
+                    Log.d(TAG, "Initial preferences check")
+                    if (checkSelfPermission(
+                            Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+                    ) {
+                        deviceManager.myAssociations.forEach {
+                            val address = it.deviceMacAddress.toString().uppercase()
+                            val key = booleanPreferencesKey(address)
+                            Log.d(TAG, "preferences[$address] = ${preferences[key]}")
+                            if (preferences[key] == true) {
+                                Log.d(TAG, "Connecting to $address")
+                                camService.connect(address)
+                            }
+                        }
+                    }
+                }
             }
         }
 

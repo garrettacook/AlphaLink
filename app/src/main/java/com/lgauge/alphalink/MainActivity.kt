@@ -361,6 +361,11 @@ fun Devices(
 
                 DeviceList(associations, cameraService,
                     selectedAddress, selectDevice = { selectedAddress = it },
+                    disconnectDevice = { address ->
+                        address?.let { scope.launch {
+                            cameraService?.close(it.toString())
+                        } }
+                    },
                     removeDevice = {
                         Log.d(
                             "AlphaLink Debug",
@@ -656,6 +661,7 @@ fun IntSlider(
 fun DeviceList(
     associations: List<AssociationInfo>, cameraService: CameraService?,
     selectedDevice: MacAddress?, selectDevice: (MacAddress?) -> Unit,
+    disconnectDevice: (MacAddress?) -> Unit,
     removeDevice: (AssociationInfo) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -694,11 +700,14 @@ fun DeviceList(
                     }
                 }
 
+                val selected = association.deviceMacAddress == selectedDevice
                 Device(association, camera, searching,
-                    selected = association.deviceMacAddress == selectedDevice,
+                    selected = selected,
                     select = { selectDevice(association.deviceMacAddress) },
                     deselect = { selectDevice(null) },
-                    remove = { removeDevice(association) })
+                    remove = { removeDevice(association) },
+                    disconnect = { disconnectDevice(association.deviceMacAddress) }
+                    )
             }
         }
     }
@@ -708,27 +717,36 @@ fun DeviceList(
 fun Device(
     association: AssociationInfo, camera: Camera?, searching: Boolean,
     selected: Boolean, select: () -> Unit, deselect: () -> Unit,
-    remove: () -> Unit,
+    remove: () -> Unit, disconnect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+
+    val key = booleanPreferencesKey(association.deviceMacAddress.toString().uppercase())
+    val locationSyncEnabled by context.dataStore.data.map { preferences ->
+        preferences[key] ?: false
+    }.collectAsState(initial = false)
+
     Card(
         modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        onClick = { if (!selected) select() else deselect() },
+        onClick = {
+            if (!selected) {
+                select()
+            } else {
+                deselect()
+                if (!locationSyncEnabled) {
+                    disconnect()
+                }
+            }
+        },
         border = if (selected) BorderStroke(4.dp, MaterialTheme.colorScheme.primary) else null
     ) {
         Row(
             modifier = Modifier.padding(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val context = LocalContext.current
-
             val displayName =
                 association.displayName?.ifBlank { null } ?: association.deviceMacAddress
-
-            val key = booleanPreferencesKey(association.deviceMacAddress.toString().uppercase())
-            val locationSyncEnabled by context.dataStore.data.map { preferences ->
-                preferences[key] ?: false
-            }.collectAsState(initial = false)
 
             val locationUpdatesEnabled by camera?.locationUpdatesEnabled?.collectAsState(false)
                 ?: remember {
@@ -799,6 +817,9 @@ fun Device(
                 checked = locationSyncEnabled, onCheckedChange = {
                     if (locationSyncEnabled) {
                         editLocationSyncEnabled(false)
+                        if (!selected) {
+                            disconnect()
+                        }
                     } else {
                         if (isLocationPermissionGranted()) {
                             editLocationSyncEnabled(true)
