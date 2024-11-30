@@ -11,6 +11,7 @@ import android.bluetooth.BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothProfile.STATE_CONNECTED
+import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.util.Log
@@ -148,8 +149,14 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
         Log.d(TAG, "writeCharacteristic(${characteristic.uuid}, ${value.contentToString()})")
         return scope.async(Dispatchers.IO) {
             writeMutex.withLock {
-                gatt.writeCharacteristic(characteristic, value, WRITE_TYPE_DEFAULT)
-                _characteristicWrite.first { it.first == characteristic }.second
+                val result = gatt.writeCharacteristic(characteristic, value, WRITE_TYPE_DEFAULT)
+                Log.d(
+                    TAG,
+                    "gatt.writeCharacteristic(${characteristic.uuid}, ${value.contentToString()}, $WRITE_TYPE_DEFAULT) -> $result"
+                )
+                if (result == BluetoothStatusCodes.SUCCESS) {
+                    _characteristicWrite.first { it.first == characteristic }.second
+                } else result
             }
         }.await()
     }
@@ -159,8 +166,14 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
         Log.d(TAG, "writeDescriptor(${descriptor.uuid}, ${value.contentToString()})")
         return scope.async(Dispatchers.IO) {
             writeMutex.withLock {
-                gatt.writeDescriptor(descriptor, value)
-                _descriptorWrite.first { it.first == descriptor }.second
+                val result = gatt.writeDescriptor(descriptor, value)
+                Log.d(
+                    TAG,
+                    "gatt.writeDescriptor(${descriptor.uuid}, ${value.contentToString()}) -> $result"
+                )
+                if (result == BluetoothStatusCodes.SUCCESS) {
+                    _descriptorWrite.first { it.first == descriptor }.second
+                } else result
             }
         }.await()
     }
