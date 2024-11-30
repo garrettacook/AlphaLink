@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -52,7 +53,8 @@ class CameraRepository(
             }
         }
     }.flatMapLatest { stateFlows ->
-        combine(stateFlows) { it.associateBy(CameraState::address) }
+        if (stateFlows.isEmpty()) flowOf(emptyMap())
+        else combine(stateFlows) { it.associateBy(CameraState::address) }
     }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
