@@ -50,7 +50,7 @@ class CompanionDevicesRepository(private val deviceManager: CompanionDeviceManag
                 override fun onAssociationCreated(newAssociation: AssociationInfo) {
                     if (!allowDuplicate) {
                         for (association in deviceManager.myAssociations) {
-                            if (association.deviceMacAddress == newAssociation.deviceMacAddress) {
+                            if (association.id != newAssociation.id && association.deviceMacAddress == newAssociation.deviceMacAddress) {
                                 deviceManager.disassociate(newAssociation.id)
                                 return
                             }
