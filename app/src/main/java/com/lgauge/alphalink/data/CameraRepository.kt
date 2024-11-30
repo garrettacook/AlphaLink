@@ -60,7 +60,7 @@ class CameraRepository(
         requireBluetoothAddress(address)
         scope.launch(Dispatchers.Default) {
             ticketMutex.withLock {
-                tickets.computeIfAbsent(address, ::mutableSetOf)
+                tickets.computeIfAbsent(address) { mutableSetOf() }
                 tickets[address]!!.add(holder)
 
                 dataSources.updateAndGet {
