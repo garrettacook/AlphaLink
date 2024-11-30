@@ -58,13 +58,15 @@ class LocationSyncService : Service() {
         getSystemService(NOTIFICATION_SERVICE) as NotificationManager
     }
 
-    private val application = getApplication() as AlphaLinkApplication
+    private lateinit var application: AlphaLinkApplication
 
     private val scope = CoroutineScope(SupervisorJob())
 
     @RequiresPermission(value = "android.permission.BLUETOOTH_CONNECT")
     override fun onCreate() {
         Log.d(TAG, "onCreate()")
+        application = getApplication() as AlphaLinkApplication
+
         notificationManager.createNotificationChannel(
             NotificationChannel(
                 NOTIFICATION_CHANNEL_ID,
