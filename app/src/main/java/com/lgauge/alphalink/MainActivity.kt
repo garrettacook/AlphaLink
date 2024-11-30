@@ -502,23 +502,39 @@ fun Device(
                 )
             }
 
-            val locationPermissionState =
-                rememberPermissionState(Manifest.permission.ACCESS_FINE_LOCATION)
+            val context = LocalContext.current
+            fun isPermissionGranted(permission: String): Boolean {
+                return ContextCompat.checkSelfPermission(context, permission) == PERMISSION_GRANTED
+            }
+
+            val requestServicePermissionsLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions()
+            ) { granted ->
+                if (granted.values.all { it }) setLocationSyncEnabled(true)
+            }
+
             val requestPermissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission()
-            ) { granted ->
-                if (granted) setLocationSyncEnabled(true)
-            }
+            ) { }
 
             Switch(modifier = Modifier.padding(horizontal = 8.dp),
                 checked = camera.locationSyncEnabled, onCheckedChange = {
                     if (camera.locationSyncEnabled) {
                         setLocationSyncEnabled(false)
                     } else {
-                        if (locationPermissionState.status.isGranted) {
+                        if (isPermissionGranted(Manifest.permission.BLUETOOTH_CONNECT) && isPermissionGranted(
+                                Manifest.permission.ACCESS_FINE_LOCATION
+                            )
+                        ) {
                             setLocationSyncEnabled(true)
+                            requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
-                            requestPermissionLauncher.launch(locationPermissionState.permission)
+                            requestServicePermissionsLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.BLUETOOTH_CONNECT,
+                                    Manifest.permission.ACCESS_FINE_LOCATION
+                                )
+                            )
                         }
                     }
                 }
