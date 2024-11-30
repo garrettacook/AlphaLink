@@ -93,7 +93,7 @@ class LocationSyncService : Service() {
 
         val text = if (connectedCameras.isEmpty()) "No cameras connected" else {
             connectedCameras.joinToString("\n") {
-                "${it}: ${if (it.address in sentTo) "Synced" else "Not synced!"}"
+                "${it.name}: ${if (it.address in sentTo) "Synced" else "Not synced!"}"
             }
         }
 
