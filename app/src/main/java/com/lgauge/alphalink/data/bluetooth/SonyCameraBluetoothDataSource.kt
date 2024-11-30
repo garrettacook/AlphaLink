@@ -7,6 +7,7 @@ import android.content.Context
 import android.location.Location
 import androidx.annotation.RequiresPermission
 import com.lgauge.alphalink.data.model.Focus
+import com.lgauge.alphalink.data.model.Result
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,60 +102,65 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
     private val remoteControlMutex = Mutex()
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    private suspend fun writeRemoteControlCodes(coroutine: suspend (suspend (ByteArray) -> Int) -> Boolean): Boolean {
+    private suspend fun writeRemoteControlCodes(coroutine: suspend (suspend (ByteArray) -> Result) -> Result): Result {
         val characteristic =
             getCharacteristic(REMOTE_CONTROL_SERVICE, REMOTE_CONTROL_OUTGOING_CHARACTERISTIC)
-                ?: return false
+                ?: return Result.CHARACTERISTIC_MISSING
 
         return scope.async(Dispatchers.IO) {
             remoteControlMutex.withLock {
                 //TODO: Check for status 144 (GATT_SONY_REMOTE_CONTROL_DISABLED)
-                coroutine { writeCharacteristic(characteristic, it) }
+                coroutine {
+                    when (writeCharacteristic(characteristic, it)) {
+                        GATT_SUCCESS -> Result.SUCCESS
+                        GATT_SONY_REMOTE_CONTROL_DISABLED -> Result.REMOTE_CONTROL_DISABLED
+                        else -> Result.UNKNOWN_WRITE_ERROR
+                    }
+                }
             }
         }.await()
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun focus(): Boolean {
+    suspend fun focus(): Result {
         return writeRemoteControlCodes {
-            if (it(AF_DOWN) == GATT_SUCCESS) {
-                val focused = withTimeoutOrNull(1500) {
-                    waitForFocus()
-                } ?: false
-                it(AF_UP)
-                focused
-            } else {
-                false
-            }
+            val result = it(AF_DOWN)
+            if (result != Result.SUCCESS) return@writeRemoteControlCodes result
+
+            val focused = withTimeoutOrNull(1500) {
+                waitForFocus()
+            } ?: false
+
+            it(AF_UP)
+            if (focused) Result.SUCCESS else Result.FAILED
         }
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun shutter(): Boolean {
+    suspend fun shutter(): Result {
         return writeRemoteControlCodes {
-            if (it(SHUTTER_HALF_DOWN) == GATT_SUCCESS) {
-                it(SHUTTER_FULL_DOWN)
-                withTimeoutOrNull(1500) {
-                    waitForShutter()
-                }
-                it(SHUTTER_HALF_UP)
-                it(SHUTTER_FULL_UP)
-                true
-            } else {
-                false
+            val result = it(SHUTTER_HALF_DOWN)
+            if (result != Result.SUCCESS) return@writeRemoteControlCodes result
+
+            it(SHUTTER_FULL_DOWN)
+            withTimeoutOrNull(1500) {
+                waitForShutter()
             }
+
+            it(SHUTTER_HALF_UP)
+            it(SHUTTER_FULL_UP)
+            Result.SUCCESS
         }
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun toggleRecording(): Boolean {
+    suspend fun toggleRecording(): Result {
         return writeRemoteControlCodes {
-            if (it(RECORD_DOWN) == GATT_SUCCESS) {
-                it(RECORD_UP)
-                true
-            } else {
-                false
-            }
+            val result = it(RECORD_DOWN)
+            if (result != Result.SUCCESS) return@writeRemoteControlCodes result
+
+            it(RECORD_UP)
+            Result.SUCCESS
         }
     }
 

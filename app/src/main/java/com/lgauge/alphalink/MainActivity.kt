@@ -73,6 +73,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
+import com.lgauge.alphalink.data.model.Result
 import com.lgauge.alphalink.ui.CameraUiState
 import com.lgauge.alphalink.ui.CamerasViewModel
 import com.lgauge.alphalink.ui.ConnectionState
@@ -132,7 +133,7 @@ fun Devices(
         bottomBar = {
 
             val context = LocalContext.current
-            suspend fun tryCall(method: suspend CamerasViewModel.(String) -> Boolean): Boolean {
+            suspend fun tryCall(method: suspend CamerasViewModel.(String) -> Result): Result {
                 return selectedAddress?.let {
                     if (ContextCompat.checkSelfPermission(
                             context,
@@ -140,8 +141,8 @@ fun Devices(
                         ) == PERMISSION_GRANTED
                     ) {
                         method(camerasViewModel, it)
-                    } else null
-                } ?: false
+                    } else Result.PERMISSION_DENIED
+                } ?: Result.NO_CAMERA
             }
 
             RemoteControlButtons(
@@ -193,12 +194,13 @@ fun Devices(
 fun RemoteControlButtons(
     camera: CameraUiState?,
     modifier: Modifier = Modifier,
-    focus: suspend () -> Boolean,
-    shutter: suspend () -> Boolean,
-    record: suspend () -> Boolean
+    focus: suspend () -> Result,
+    shutter: suspend () -> Result,
+    record: suspend () -> Result
 ) {
     val bluetoothPermissionState = rememberPermissionState(Manifest.permission.BLUETOOTH_CONNECT)
-    val enabled = camera != null && bluetoothPermissionState.status.isGranted
+    val enabled = camera?.connectionState == ConnectionState.CONNECTED
+            && bluetoothPermissionState.status.isGranted
 
     val context = LocalContext.current
     fun onError(message: String) {
@@ -208,10 +210,20 @@ fun RemoteControlButtons(
     }
 
     val scope = rememberCoroutineScope()
-    fun tryCall(errorMessage: String, function: suspend () -> Boolean) {
+    fun tryCall(function: suspend () -> Result) {
         scope.launch {
-            if (!function()) {
-                onError(errorMessage)
+            val result = function()
+            if (result != Result.SUCCESS) {
+                onError(
+                    when (result) {
+                        Result.NO_CAMERA -> "No camera?!"
+                        Result.PERMISSION_DENIED -> "Bluetooth permission denied"
+                        Result.CHARACTERISTIC_MISSING -> "Not supported by camera"
+                        Result.REMOTE_CONTROL_DISABLED -> "Remote control off"
+                        Result.FAILED -> "Failed to focus"
+                        else -> "Unknown error"
+                    }
+                )
             }
         }
     }
@@ -226,14 +238,14 @@ fun RemoteControlButtons(
             RemoteControlButton(
                 text = "AF-ON",
                 enabled = enabled,
-                onClick = { tryCall("Focus failed", focus) }
+                onClick = { tryCall(focus) }
             )
 
             val shutterActive = camera?.shutterActive == true
             RemoteControlButton(
                 text = if (shutterActive) "Wait\nor End\nBULB" else "Shutter",
                 enabled = enabled,
-                onClick = { tryCall("Shutter failed", shutter) },
+                onClick = { tryCall(shutter) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (shutterActive) Color.DarkGray else Color.White,
                     contentColor = if (shutterActive) Color.White else Color.Black
@@ -244,7 +256,7 @@ fun RemoteControlButtons(
             RemoteControlButton(
                 text = if (recording) "Stop" else "Record",
                 enabled = enabled,
-                onClick = { tryCall("Record failed", record) },
+                onClick = { tryCall(record) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (recording) Color.DarkGray else Color.Red,
                     contentColor = Color.White

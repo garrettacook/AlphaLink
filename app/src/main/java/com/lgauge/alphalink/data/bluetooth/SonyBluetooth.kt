@@ -41,6 +41,8 @@ const val RECORDING: Byte = 0xD5.toByte()
 const val RECORDING_STOPPED: Byte = 0x00
 const val RECORDING_STARTED: Byte = 0x20
 
+const val GATT_SONY_REMOTE_CONTROL_DISABLED: Int = 144
+
 fun generateLocationBytes(location: Location): ByteArray {
     val timeZoneId = ZoneId.systemDefault()
 
