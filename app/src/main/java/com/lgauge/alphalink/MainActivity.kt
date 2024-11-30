@@ -247,6 +247,8 @@ fun Devices(
                     bluetoothConnectRequestLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
                 }
             }
+        } ?: run {
+            camera = null
         }
     }
 
