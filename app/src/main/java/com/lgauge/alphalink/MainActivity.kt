@@ -90,6 +90,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.lifecycleScope
 import com.lgauge.alphalink.ui.theme.AlphaLinkTheme
@@ -152,6 +153,14 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             dataStore.data.collect { updateLocationService(it) }
         }
+
+//        lifecycleScope.launch {
+//            dataStore.edit {
+//                deviceManager.myAssociations.forEach { association ->
+//                    it.remove(orderKey(association))
+//                }
+//            }
+//        }
 
         //enableEdgeToEdge()
         setContent {
@@ -657,6 +666,10 @@ fun IntSlider(
     )
 }
 
+private fun orderKey(association: AssociationInfo): Preferences.Key<Int> {
+    return intPreferencesKey("order_${association.deviceMacAddress}")
+}
+
 @Composable
 fun DeviceList(
     associations: List<AssociationInfo>, cameraService: CameraService?,
@@ -673,8 +686,22 @@ fun DeviceList(
             Text("No devices")
         }
     } else {
+
+        val dataStore = LocalContext.current.dataStore
+        val preferences by dataStore.data.collectAsState(null)
+
+        val scope = rememberCoroutineScope()
+        fun reorder(association: AssociationInfo, delta: Int) {
+            scope.launch {
+                dataStore.edit {
+                    val key = orderKey(association)
+                    it[key] = (it[key] ?: 0) + delta
+                }
+            }
+        }
+
         LazyColumn(modifier = modifier.padding(vertical = 4.dp)) {
-            items(associations) { association ->
+            items(associations.sortedByDescending { preferences?.get(orderKey(it)) }) { association ->
                 val address = association.deviceMacAddress.toString()
 
                 var searching: Boolean by remember {
@@ -706,8 +733,9 @@ fun DeviceList(
                     select = { selectDevice(association.deviceMacAddress) },
                     deselect = { selectDevice(null) },
                     remove = { removeDevice(association) },
-                    disconnect = { disconnectDevice(association.deviceMacAddress) }
-                    )
+                    disconnect = { disconnectDevice(association.deviceMacAddress) },
+                    reorder = { delta -> reorder(association, delta) }
+                )
             }
         }
     }
@@ -718,6 +746,7 @@ fun Device(
     association: AssociationInfo, camera: Camera?, searching: Boolean,
     selected: Boolean, select: () -> Unit, deselect: () -> Unit,
     remove: () -> Unit, disconnect: () -> Unit,
+    reorder: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -778,6 +807,10 @@ fun Device(
                     )
                 }
             }
+
+//            Button(onClick = { reorder(1) }) {
+//                Text("UP")
+//            }
 
             if (!locationSyncEnabled) {
                 Icon(
