@@ -59,7 +59,11 @@ class CamerasViewModel(
                             true -> ConnectionState.CONNECTED
                         },
                         locationSyncEnabled = locationSyncEnabled[address] ?: false,
-                        locationSyncState = SyncState.NOT_SYNCED, //TODO
+                        locationSyncState = when (activeCamera?.locationSynced) {
+                            null -> SyncState.NOT_SYNCED
+                            false -> SyncState.TRYING_SYNC
+                            true -> SyncState.SYNCED
+                        },
                         shutterActive = activeCamera?.shutterActive == true,
                         recording = activeCamera?.recording == true,
                     )

@@ -47,9 +47,17 @@ class CameraRepository(
             combine(
                 value.connected,
                 value.shutterActive,
-                value.recording
-            ) { connected, shutterActive, recording ->
-                CameraState(key, value.getName(), connected, shutterActive, recording)
+                value.recording,
+                value.locationSynced,
+            ) { connected, shutterActive, recording, locationSynced ->
+                CameraState(
+                    key,
+                    value.getName(),
+                    connected,
+                    shutterActive,
+                    recording,
+                    locationSynced
+                )
             }
         }
     }.flatMapLatest { stateFlows ->

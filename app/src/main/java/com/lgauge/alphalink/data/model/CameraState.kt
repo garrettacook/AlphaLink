@@ -6,4 +6,5 @@ data class CameraState(
     val connected: Boolean,
     val shutterActive: Boolean,
     val recording: Boolean,
+    val locationSynced: Boolean,
 )

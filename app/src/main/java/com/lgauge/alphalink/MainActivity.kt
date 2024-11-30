@@ -485,18 +485,18 @@ fun Device(
                 }
             }
 
-            when (camera.locationSyncState) {
-                SyncState.NOT_SYNCED -> Icon(
+            when {
+                !camera.locationSyncEnabled || camera.locationSyncState == SyncState.NOT_SYNCED -> Icon(
                     painterResource(R.drawable.baseline_location_off_24),
                     "Location syncing disabled"
                 )
 
-                SyncState.SYNCING -> Icon(
+                camera.locationSyncState == SyncState.TRYING_SYNC -> Icon(
                     painterResource(R.drawable.baseline_not_listed_location_24),
                     "Location not synced"
                 )
 
-                SyncState.SYNCED -> Icon(
+                camera.locationSyncState == SyncState.SYNCED -> Icon(
                     painterResource(R.drawable.baseline_location_on_24),
                     "Location synced"
                 )

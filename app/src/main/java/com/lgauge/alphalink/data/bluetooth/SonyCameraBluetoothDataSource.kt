@@ -9,7 +9,9 @@ import androidx.annotation.RequiresPermission
 import com.lgauge.alphalink.data.model.Focus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
@@ -76,6 +78,17 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
     val shutterActive = remoteControlStatusChanged.filter { it[1] == SHUTTER }.map {
         it[2] == SHUTTER_ACTIVE
     }.stateIn(scope, SharingStarted.Eagerly, false)
+
+    val _locationSynced = MutableStateFlow(false)
+    val locationSynced = _locationSynced.asStateFlow()
+
+    init {
+        scope.launch {
+            connected.filter { !it }.collect {
+                _locationSynced.value = false
+            }
+        }
+    }
 
     suspend fun waitForFocus(): Boolean {
         return focusChanged.first { it != Focus.LOST } == Focus.ACQUIRED
@@ -167,7 +180,10 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
     suspend fun updateLocation(location: Location): Boolean {
         return locationUpdatesMutex.withLock {
             getCharacteristic(LOCATION_SERVICE, LOCATION_CHARACTERISTIC)?.let {
-                writeCharacteristic(it, generateLocationBytes(location)) == GATT_SUCCESS
+                val success =
+                    writeCharacteristic(it, generateLocationBytes(location)) == GATT_SUCCESS
+                _locationSynced.value = success
+                success
             } ?: false
         }
     }
