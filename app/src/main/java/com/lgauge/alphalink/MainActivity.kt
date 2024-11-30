@@ -513,7 +513,7 @@ fun Device(
             Switch(modifier = Modifier.padding(horizontal = 8.dp),
                 checked = camera.locationSyncEnabled, onCheckedChange = {
                     if (camera.locationSyncEnabled) {
-                        setLocationSyncEnabled(true)
+                        setLocationSyncEnabled(false)
                     } else {
                         if (locationPermissionState.status.isGranted) {
                             setLocationSyncEnabled(true)
