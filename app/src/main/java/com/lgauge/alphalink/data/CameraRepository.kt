@@ -7,6 +7,7 @@ import com.lgauge.alphalink.data.bluetooth.SonyCameraBluetoothDataSource
 import com.lgauge.alphalink.data.bluetooth.requireBluetoothAddress
 import com.lgauge.alphalink.data.model.CameraState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -56,29 +58,45 @@ class CameraRepository(
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     suspend fun addTicket(address: String, holder: String) {
         requireBluetoothAddress(address)
-        ticketMutex.withLock {
-            tickets.computeIfAbsent(address, ::mutableSetOf)
-            tickets[address]!!.add(holder)
+        scope.launch(Dispatchers.Default) {
+            ticketMutex.withLock {
+                tickets.computeIfAbsent(address, ::mutableSetOf)
+                tickets[address]!!.add(holder)
 
-            dataSources.updateAndGet {
-                if (address !in it) {
-                    it + (address to dataSourceFactory(address))
-                } else it
-            }[address]?.connect(true)
+                dataSources.updateAndGet {
+                    if (address !in it) {
+                        it + (address to dataSourceFactory(address))
+                    } else it
+                }[address]?.connect(true)
+            }
         }
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     suspend fun removeTicket(address: String, holder: String) {
         requireBluetoothAddress(address)
-        ticketMutex.withLock {
-            tickets[address]?.remove(holder)
+        scope.launch(Dispatchers.Default) {
+            ticketMutex.withLock {
+                if (tickets[address]?.remove(holder) != true) return@launch
 
-            if (tickets[address]?.isEmpty() == true) {
-                tickets.remove(address)
+                if (tickets[address]?.isEmpty() == true) {
+                    tickets.remove(address)
 
-                dataSources.getAndUpdate { it - address }[address]?.close()
+                    dataSources.getAndUpdate { it - address }[address]?.close()
+                }
             }
+        }
+    }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun removeAllTickets(holder: String) {
+        lateinit var tickets: Map<String, Set<String>>
+        ticketMutex.withLock {
+            tickets = this.tickets
+        }
+
+        for (address in tickets.keys) {
+            removeTicket(address, holder)
         }
     }
 

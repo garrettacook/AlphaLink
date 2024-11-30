@@ -173,7 +173,11 @@ fun Devices(
                 DeviceList(
                     cameras = sortedCameras,
                     selectedDevice = selectedAddress,
-                    selectDevice = { selectedAddress = it },
+                    selectDevice = {
+                        selectedAddress?.let(camerasViewModel::removeTicket)
+                        selectedAddress = it
+                        selectedAddress?.let(camerasViewModel::addTicket)
+                    },
                     removeDevice = { camerasViewModel.removeDevice(it) },
                     setLocationSyncEnabled = { address, enabled ->
                         camerasViewModel.setLocationSyncEnabled(address, enabled)

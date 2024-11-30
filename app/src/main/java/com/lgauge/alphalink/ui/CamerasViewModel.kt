@@ -1,6 +1,7 @@
 package com.lgauge.alphalink.ui
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Intent
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
@@ -18,11 +19,14 @@ import com.lgauge.alphalink.data.CompanionDevicesRepository
 import com.lgauge.alphalink.data.CompanionDevicesRepository.Companion.address
 import com.lgauge.alphalink.data.UserPreferenceRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+private const val TICKET_HOLDER = "UI"
 
 class CamerasViewModel(
     application: AlphaLinkApplication,
@@ -94,6 +98,27 @@ class CamerasViewModel(
     fun setLocationSyncEnabled(address: String, enabled: Boolean) {
         viewModelScope.launch {
             userPreferenceRepository.setLocationSyncEnabled(address, enabled)
+        }
+    }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    fun addTicket(address: String) {
+        viewModelScope.launch {
+            cameraRepository.addTicket(address, TICKET_HOLDER)
+        }
+    }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    fun removeTicket(address: String) {
+        viewModelScope.launch {
+            cameraRepository.removeTicket(address, TICKET_HOLDER)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    override fun onCleared() {
+        viewModelScope.launch(NonCancellable) {
+            cameraRepository.removeAllTickets(TICKET_HOLDER)
         }
     }
 

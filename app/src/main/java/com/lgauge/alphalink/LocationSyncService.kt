@@ -1,6 +1,7 @@
 package com.lgauge.alphalink
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -20,13 +21,15 @@ import com.google.android.gms.location.Granularity
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.lgauge.alphalink.data.CompanionDevicesRepository.Companion.address
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -34,6 +37,8 @@ private const val TAG = "LocationSyncService"
 
 private const val UPDATE_INTERVAL_MILLIS: Long = 10_000
 private const val PRIORITY = Priority.PRIORITY_HIGH_ACCURACY
+
+private const val TICKET_HOLDER = "LocationSyncService"
 
 private val locationRequest by lazy {
     LocationRequest.Builder(PRIORITY, UPDATE_INTERVAL_MILLIS)
@@ -57,6 +62,7 @@ class LocationSyncService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob())
 
+    @RequiresPermission(value = "android.permission.BLUETOOTH_CONNECT")
     override fun onCreate() {
         Log.d(TAG, "onCreate()")
         notificationManager.createNotificationChannel(
@@ -116,7 +122,7 @@ class LocationSyncService : Service() {
         notificationManager.cancel(NOTIFICATION_ID)
     }
 
-    @RequiresPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+    @RequiresPermission(allOf = [Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT])
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.d(TAG, "onStartCommand()")
 
@@ -128,15 +134,32 @@ class LocationSyncService : Service() {
                     or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         )
 
+        scope.launch {
+            application.companionDevicesRepository.devices.collectLatest { infos ->
+                application.userPreferenceRepository.isLocationSyncEnabled(infos.map { it.address!! })
+                    .collect {
+                        it.forEach { (address, enabled) ->
+                            if (enabled) {
+                                application.cameraRepository.addTicket(address, TICKET_HOLDER)
+                            } else {
+                                application.cameraRepository.removeTicket(address, TICKET_HOLDER)
+                            }
+                        }
+                    }
+            }
+        }
+
         startLocationUpdates()
         return START_STICKY
     }
 
+    @SuppressLint("MissingPermission")
     override fun onDestroy() {
         Log.d(TAG, "onDestroy()")
         cancelNotification()
-        runBlocking {
-            stopLocationUpdates()
+        stopLocationUpdates()
+        scope.launch(NonCancellable) {
+            application.cameraRepository.removeAllTickets(TICKET_HOLDER)
         }
         scope.cancel()
     }
