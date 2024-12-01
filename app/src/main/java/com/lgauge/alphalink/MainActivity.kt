@@ -452,7 +452,6 @@ fun DeviceList(
     }
 }
 
-@OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun Device(
     camera: CameraUiState,
@@ -461,11 +460,26 @@ fun Device(
     setLocationSyncEnabled: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    fun isPermissionGranted(permission: String): Boolean {
+        return ContextCompat.checkSelfPermission(context, permission) == PERMISSION_GRANTED
+    }
+
+    val requestBluetoothPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) select()
+    }
+
     Card(
         modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         onClick = {
             if (!selected) {
-                select()
+                if (isPermissionGranted(Manifest.permission.BLUETOOTH_CONNECT)) {
+                    select()
+                } else {
+                    requestBluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                }
             } else {
                 deselect()
             }
@@ -512,11 +526,6 @@ fun Device(
                     painterResource(R.drawable.baseline_location_on_24),
                     "Location synced"
                 )
-            }
-
-            val context = LocalContext.current
-            fun isPermissionGranted(permission: String): Boolean {
-                return ContextCompat.checkSelfPermission(context, permission) == PERMISSION_GRANTED
             }
 
             val requestServicePermissionsLauncher = rememberLauncherForActivityResult(
