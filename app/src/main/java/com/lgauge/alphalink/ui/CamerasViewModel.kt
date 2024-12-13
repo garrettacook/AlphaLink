@@ -1,6 +1,7 @@
 package com.lgauge.alphalink.ui
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.util.Log
@@ -20,11 +21,15 @@ import com.lgauge.alphalink.data.CameraRepository
 import com.lgauge.alphalink.data.CompanionDevicesRepository
 import com.lgauge.alphalink.data.CompanionDevicesRepository.Companion.address
 import com.lgauge.alphalink.data.UserPreferenceRepository
+import com.lgauge.alphalink.data.model.CameraResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -140,14 +145,33 @@ class CamerasViewModel(
         }
     }
 
-    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun focus(address: String) = cameraRepository.focus(address)
+    private val _selectedAddress = MutableStateFlow<String?>(null)
+    val selectedAddress = _selectedAddress.asStateFlow()
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun shutter(address: String) = cameraRepository.shutter(address)
+    fun select(address: String?) {
+        _selectedAddress.getAndUpdate { address }?.let { removeTicket(it) }
+        address?.let { addTicket(it) }
+    }
 
-    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun record(address: String) = cameraRepository.toggleRecording(address)
+    private inline fun runWithSelectedCamera(function: CameraRepository.(String) -> CameraResult): CameraResult {
+        return if (ContextCompat.checkSelfPermission(
+                application,
+                Manifest.permission.BLUETOOTH_CONNECT
+            ) == PERMISSION_GRANTED
+        ) {
+            _selectedAddress.value?.let { cameraRepository.function(it) } ?: CameraResult.NO_CAMERA
+        } else CameraResult.PERMISSION_DENIED
+    }
+
+    @SuppressLint("MissingPermission")
+    suspend fun focus(): CameraResult = runWithSelectedCamera { focus(it) }
+
+    @SuppressLint("MissingPermission")
+    suspend fun shutter(): CameraResult = runWithSelectedCamera { shutter(it) }
+
+    @SuppressLint("MissingPermission")
+    suspend fun toggleRecording(): CameraResult = runWithSelectedCamera { toggleRecording(it) }
 
     // Define ViewModel factory in a companion object
     companion object {

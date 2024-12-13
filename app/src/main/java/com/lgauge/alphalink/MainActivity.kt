@@ -105,10 +105,7 @@ fun Devices(
 ) {
 
     val cameras by camerasViewModel.cameras.collectAsStateWithLifecycle(emptyMap())
-
-    var selectedAddress: String? by rememberSaveable {
-        mutableStateOf(null)
-    }
+    val selectedAddress by camerasViewModel.selectedAddress.collectAsStateWithLifecycle()
 
     Scaffold(modifier = modifier,
         topBar = {
@@ -131,28 +128,14 @@ fun Devices(
             )
         },
         bottomBar = {
-
-            val context = LocalContext.current
-            suspend fun tryCall(method: suspend CamerasViewModel.(String) -> CameraResult): CameraResult {
-                return selectedAddress?.let {
-                    if (ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.BLUETOOTH_CONNECT
-                        ) == PERMISSION_GRANTED
-                    ) {
-                        method(camerasViewModel, it)
-                    } else CameraResult.PERMISSION_DENIED
-                } ?: CameraResult.NO_CAMERA
-            }
-
             RemoteControlButtons(
                 modifier = Modifier
                     .background(MaterialTheme.colorScheme.surfaceContainer)
                     .padding(8.dp),
                 camera = selectedAddress?.let { cameras[it] },
-                focus = { tryCall { focus(it) } },
-                shutter = { tryCall { shutter(it) } },
-                record = { tryCall { record(it) } }
+                focus = { camerasViewModel.focus() },
+                shutter = { camerasViewModel.shutter() },
+                record = { camerasViewModel.toggleRecording() }
             )
         },
         floatingActionButtonPosition = FabPosition.Center,
@@ -174,11 +157,7 @@ fun Devices(
                 DeviceList(
                     cameras = sortedCameras,
                     selectedDevice = selectedAddress,
-                    selectDevice = {
-                        selectedAddress?.let(camerasViewModel::removeTicket)
-                        selectedAddress = it
-                        selectedAddress?.let(camerasViewModel::addTicket)
-                    },
+                    selectDevice = { camerasViewModel.select(it) },
                     removeDevice = { camerasViewModel.removeDevice(it) },
                     setLocationSyncEnabled = { address, enabled ->
                         camerasViewModel.setLocationSyncEnabled(address, enabled)
