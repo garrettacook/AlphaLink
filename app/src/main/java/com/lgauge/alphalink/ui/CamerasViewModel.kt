@@ -141,7 +141,9 @@ class CamerasViewModel(
 
     override fun onCleared() {
         viewModelScope.launch(NonCancellable) {
-            cameraRepository.removeAllTickets(TICKET_HOLDER)
+            if (ContextCompat.checkSelfPermission(application, Manifest.permission.BLUETOOTH_CONNECT) == PERMISSION_GRANTED) {
+                cameraRepository.removeAllTickets(TICKET_HOLDER)
+            }
         }
     }
 
@@ -155,13 +157,11 @@ class CamerasViewModel(
     }
 
     private inline fun runWithSelectedCamera(function: CameraRepository.(String) -> CameraResult): CameraResult {
-        return if (ContextCompat.checkSelfPermission(
-                application,
-                Manifest.permission.BLUETOOTH_CONNECT
-            ) == PERMISSION_GRANTED
-        ) {
-            _selectedAddress.value?.let { cameraRepository.function(it) } ?: CameraResult.NO_CAMERA
-        } else CameraResult.PERMISSION_DENIED
+        return _selectedAddress.value?.let {
+            if (ContextCompat.checkSelfPermission(application, Manifest.permission.BLUETOOTH_CONNECT) == PERMISSION_GRANTED) {
+                cameraRepository.function(it)
+            } else CameraResult.PERMISSION_DENIED
+        } ?: CameraResult.NO_CAMERA
     }
 
     @SuppressLint("MissingPermission")
