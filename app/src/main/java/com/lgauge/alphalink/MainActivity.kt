@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalPermissionsApi::class)
 @Composable
 fun Devices(
     modifier: Modifier = Modifier,
@@ -106,6 +106,8 @@ fun Devices(
 
     val cameras by camerasViewModel.cameras.collectAsStateWithLifecycle(emptyMap())
     val selectedAddress by camerasViewModel.selectedAddress.collectAsStateWithLifecycle()
+
+    val bluetoothPermissionState = rememberPermissionState(Manifest.permission.BLUETOOTH_CONNECT)
 
     Scaffold(modifier = modifier,
         topBar = {
@@ -133,6 +135,7 @@ fun Devices(
                     .background(MaterialTheme.colorScheme.surfaceContainer)
                     .padding(8.dp),
                 camera = selectedAddress?.let { cameras[it] },
+                permissionGranted = bluetoothPermissionState.status.isGranted,
                 focus = { camerasViewModel.focus() },
                 shutter = { camerasViewModel.shutter() },
                 record = { camerasViewModel.toggleRecording() }
@@ -154,10 +157,22 @@ fun Devices(
                     emptyList()
                 )
 
+                val context = LocalContext.current
                 DeviceList(
                     cameras = sortedCameras,
                     selectedDevice = selectedAddress,
-                    selectDevice = { camerasViewModel.select(it) },
+                    selectDevice = {
+                        if (ContextCompat.checkSelfPermission(
+                                context,
+                                bluetoothPermissionState.permission
+                            ) == PERMISSION_GRANTED
+                        ) {
+                            camerasViewModel.select(it)
+                        } else {
+                            //TODO: Select device after permission granted?
+                            bluetoothPermissionState.launchPermissionRequest()
+                        }
+                    },
                     removeDevice = { camerasViewModel.removeDevice(it) },
                     setLocationSyncEnabled = { address, enabled ->
                         camerasViewModel.setLocationSyncEnabled(address, enabled)
@@ -168,18 +183,16 @@ fun Devices(
     )
 }
 
-@OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun RemoteControlButtons(
     camera: CameraUiState?,
+    permissionGranted: Boolean,
     modifier: Modifier = Modifier,
     focus: suspend () -> CameraResult,
     shutter: suspend () -> CameraResult,
     record: suspend () -> CameraResult
 ) {
-    val bluetoothPermissionState = rememberPermissionState(Manifest.permission.BLUETOOTH_CONNECT)
-    val enabled = camera?.connectionState == ConnectionState.CONNECTED
-            && bluetoothPermissionState.status.isGranted
+    val enabled = permissionGranted && camera?.connectionState == ConnectionState.CONNECTED
 
     val context = LocalContext.current
     fun onError(message: String) {
