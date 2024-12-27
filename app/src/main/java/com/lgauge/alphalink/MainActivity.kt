@@ -73,7 +73,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
-import com.lgauge.alphalink.data.model.Result
+import com.lgauge.alphalink.data.model.CameraResult
 import com.lgauge.alphalink.ui.CameraUiState
 import com.lgauge.alphalink.ui.CamerasViewModel
 import com.lgauge.alphalink.ui.ConnectionState
@@ -133,7 +133,7 @@ fun Devices(
         bottomBar = {
 
             val context = LocalContext.current
-            suspend fun tryCall(method: suspend CamerasViewModel.(String) -> Result): Result {
+            suspend fun tryCall(method: suspend CamerasViewModel.(String) -> CameraResult): CameraResult {
                 return selectedAddress?.let {
                     if (ContextCompat.checkSelfPermission(
                             context,
@@ -141,8 +141,8 @@ fun Devices(
                         ) == PERMISSION_GRANTED
                     ) {
                         method(camerasViewModel, it)
-                    } else Result.PERMISSION_DENIED
-                } ?: Result.NO_CAMERA
+                    } else CameraResult.PERMISSION_DENIED
+                } ?: CameraResult.NO_CAMERA
             }
 
             RemoteControlButtons(
@@ -194,9 +194,9 @@ fun Devices(
 fun RemoteControlButtons(
     camera: CameraUiState?,
     modifier: Modifier = Modifier,
-    focus: suspend () -> Result,
-    shutter: suspend () -> Result,
-    record: suspend () -> Result
+    focus: suspend () -> CameraResult,
+    shutter: suspend () -> CameraResult,
+    record: suspend () -> CameraResult
 ) {
     val bluetoothPermissionState = rememberPermissionState(Manifest.permission.BLUETOOTH_CONNECT)
     val enabled = camera?.connectionState == ConnectionState.CONNECTED
@@ -210,17 +210,17 @@ fun RemoteControlButtons(
     }
 
     val scope = rememberCoroutineScope()
-    fun tryCall(function: suspend () -> Result) {
+    fun tryCall(function: suspend () -> CameraResult) {
         scope.launch {
             val result = function()
-            if (result != Result.SUCCESS) {
+            if (result != CameraResult.SUCCESS) {
                 onError(
                     when (result) {
-                        Result.NO_CAMERA -> "No camera?!"
-                        Result.PERMISSION_DENIED -> "Bluetooth permission denied"
-                        Result.CHARACTERISTIC_MISSING -> "Not supported by camera"
-                        Result.REMOTE_CONTROL_DISABLED -> "Remote control off"
-                        Result.FAILED -> "Failed to focus"
+                        CameraResult.NO_CAMERA -> "No camera?!"
+                        CameraResult.PERMISSION_DENIED -> "Bluetooth permission denied"
+                        CameraResult.CHARACTERISTIC_MISSING -> "Not supported by camera"
+                        CameraResult.REMOTE_CONTROL_DISABLED -> "Remote control off"
+                        CameraResult.FAILED -> "Failed to focus"
                         else -> "Unknown error"
                     }
                 )

@@ -6,8 +6,8 @@ import android.util.Log
 import androidx.annotation.RequiresPermission
 import com.lgauge.alphalink.data.bluetooth.SonyCameraBluetoothDataSource
 import com.lgauge.alphalink.data.bluetooth.requireBluetoothAddress
+import com.lgauge.alphalink.data.model.CameraResult
 import com.lgauge.alphalink.data.model.CameraState
-import com.lgauge.alphalink.data.model.Result
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -134,9 +134,9 @@ class CameraRepository(
 
     private inline fun dataSourceCall(
         address: String,
-        function: SonyCameraBluetoothDataSource.() -> Result
-    ): Result {
-        return dataSourceCall(address, Result.NO_CAMERA, function)
+        function: SonyCameraBluetoothDataSource.() -> CameraResult
+    ): CameraResult {
+        return dataSourceCall(address, CameraResult.NO_CAMERA, function)
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
@@ -154,21 +154,21 @@ class CameraRepository(
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun focus(address: String): Result {
+    suspend fun focus(address: String): CameraResult {
         return dataSourceCall(address) {
             focus()
         }
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun shutter(address: String): Result {
+    suspend fun shutter(address: String): CameraResult {
         return dataSourceCall(address) {
             shutter()
         }
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun toggleRecording(address: String): Result {
+    suspend fun toggleRecording(address: String): CameraResult {
         return dataSourceCall(address) {
             toggleRecording()
         }

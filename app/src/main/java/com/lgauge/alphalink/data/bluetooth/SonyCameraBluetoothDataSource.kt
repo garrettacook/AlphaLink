@@ -6,8 +6,8 @@ import android.bluetooth.BluetoothGatt.GATT_SUCCESS
 import android.content.Context
 import android.location.Location
 import androidx.annotation.RequiresPermission
+import com.lgauge.alphalink.data.model.CameraResult
 import com.lgauge.alphalink.data.model.Focus
-import com.lgauge.alphalink.data.model.Result
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,19 +102,19 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
     private val remoteControlMutex = Mutex()
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    private suspend fun writeRemoteControlCodes(coroutine: suspend (suspend (ByteArray) -> Result) -> Result): Result {
+    private suspend fun writeRemoteControlCodes(coroutine: suspend (suspend (ByteArray) -> CameraResult) -> CameraResult): CameraResult {
         val characteristic =
             getCharacteristic(REMOTE_CONTROL_SERVICE, REMOTE_CONTROL_OUTGOING_CHARACTERISTIC)
-                ?: return Result.CHARACTERISTIC_MISSING
+                ?: return CameraResult.CHARACTERISTIC_MISSING
 
         return scope.async(Dispatchers.IO) {
             remoteControlMutex.withLock {
                 //TODO: Check for status 144 (GATT_SONY_REMOTE_CONTROL_DISABLED)
                 coroutine {
                     when (writeCharacteristic(characteristic, it)) {
-                        GATT_SUCCESS -> Result.SUCCESS
-                        GATT_SONY_REMOTE_CONTROL_DISABLED -> Result.REMOTE_CONTROL_DISABLED
-                        else -> Result.UNKNOWN_WRITE_ERROR
+                        GATT_SUCCESS -> CameraResult.SUCCESS
+                        GATT_SONY_REMOTE_CONTROL_DISABLED -> CameraResult.REMOTE_CONTROL_DISABLED
+                        else -> CameraResult.UNKNOWN_WRITE_ERROR
                     }
                 }
             }
@@ -122,25 +122,25 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun focus(): Result {
+    suspend fun focus(): CameraResult {
         return writeRemoteControlCodes {
             val result = it(AF_DOWN)
-            if (result != Result.SUCCESS) return@writeRemoteControlCodes result
+            if (result != CameraResult.SUCCESS) return@writeRemoteControlCodes result
 
             val focused = withTimeoutOrNull(1500) {
                 waitForFocus()
             } ?: false
 
             it(AF_UP)
-            if (focused) Result.SUCCESS else Result.FAILED
+            if (focused) CameraResult.SUCCESS else CameraResult.FAILED
         }
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun shutter(): Result {
+    suspend fun shutter(): CameraResult {
         return writeRemoteControlCodes {
             val result = it(SHUTTER_HALF_DOWN)
-            if (result != Result.SUCCESS) return@writeRemoteControlCodes result
+            if (result != CameraResult.SUCCESS) return@writeRemoteControlCodes result
 
             it(SHUTTER_FULL_DOWN)
             withTimeoutOrNull(1500) {
@@ -149,18 +149,18 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
 
             it(SHUTTER_HALF_UP)
             it(SHUTTER_FULL_UP)
-            Result.SUCCESS
+            CameraResult.SUCCESS
         }
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun toggleRecording(): Result {
+    suspend fun toggleRecording(): CameraResult {
         return writeRemoteControlCodes {
             val result = it(RECORD_DOWN)
-            if (result != Result.SUCCESS) return@writeRemoteControlCodes result
+            if (result != CameraResult.SUCCESS) return@writeRemoteControlCodes result
 
             it(RECORD_UP)
-            Result.SUCCESS
+            CameraResult.SUCCESS
         }
     }
 

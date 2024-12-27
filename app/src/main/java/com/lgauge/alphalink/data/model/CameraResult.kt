@@ -1,6 +1,6 @@
 package com.lgauge.alphalink.data.model
 
-enum class Result {
+enum class CameraResult {
     NO_CAMERA,
     PERMISSION_DENIED,
     CHARACTERISTIC_MISSING,
