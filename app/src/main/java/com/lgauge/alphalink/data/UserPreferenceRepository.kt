@@ -5,11 +5,15 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.lgauge.alphalink.data.bluetooth.requireBluetoothAddress
 import com.lgauge.alphalink.data.bluetooth.toAnonymizedAddress
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private const val TAG = "UserPreferenceRepository"
 
@@ -73,6 +77,18 @@ class UserPreferenceRepository(private val dataStore: DataStore<Preferences>) {
         val key = locationSyncKey(address)
         dataStore.edit {
             it[key] = enabled
+        }
+    }
+
+    private val bulbDurationKey = longPreferencesKey("bulb_duration")
+
+    val bulbDuration: Flow<Duration> = dataStore.data.map {
+        it[bulbDurationKey]?.milliseconds ?: 30.seconds
+    }
+
+    suspend fun setBulbDuration(duration: Duration) {
+        dataStore.edit {
+            it[bulbDurationKey] = duration.inWholeMilliseconds
         }
     }
 
