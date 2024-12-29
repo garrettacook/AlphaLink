@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.os.Binder
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.Duration
 
 private const val TAG = "BulbTimerService"
 
@@ -163,10 +165,17 @@ class BulbTimerService : Service() {
     }
 
     companion object {
+        const val NOTIFICATION_CHANNEL_ID = "BULB_TIMER"
+        const val NOTIFICATION_ID = 0xB
+
         const val EXTRA_ADDRESS = "address"
         const val EXTRA_DURATION = "duration"
 
-        const val NOTIFICATION_CHANNEL_ID = "BULB_TIMER"
-        const val NOTIFICATION_ID = 0xB
+        fun createIntent(context: Context, address: String, duration: Duration): Intent {
+            val intent = Intent(context, BulbTimerService::class.java)
+            intent.putExtra(EXTRA_ADDRESS, address)
+            intent.putExtra(EXTRA_DURATION, duration.inWholeMilliseconds)
+            return intent
+        }
     }
 }
