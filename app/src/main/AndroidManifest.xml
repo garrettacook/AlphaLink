@@ -29,6 +29,10 @@
             android:label="Location Sync Service"
             android:foregroundServiceType="location|connectedDevice" />
         <service
+            android:name=".BulbTimerService"
+            android:exported="false"
+            android:label="Bulb Timer Service" />
+        <service
             android:name=".CameraCompanionService"
             android:exported="true"
             android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE">
@@ -47,8 +51,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-
     </application>
 
 </manifest>
