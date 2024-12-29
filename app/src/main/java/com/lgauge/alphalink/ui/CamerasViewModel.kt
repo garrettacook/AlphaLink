@@ -16,6 +16,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.lgauge.alphalink.AlphaLinkApplication
+import com.lgauge.alphalink.BulbTimerService
 import com.lgauge.alphalink.LocationSyncService
 import com.lgauge.alphalink.data.CameraRepository
 import com.lgauge.alphalink.data.CompanionDevicesRepository
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
@@ -222,6 +224,15 @@ class CamerasViewModel(
 
     @SuppressLint("MissingPermission")
     suspend fun toggleRecording(): CameraResult = runWithSelectedCamera { toggleRecording(it) }
+
+    fun startBulbTimer() {
+        _selectedAddress.value?.let {
+            viewModelScope.launch {
+                val intent = BulbTimerService.createIntent(application, it, bulbDuration.first())
+                application.startForegroundService(intent)
+            }
+        }
+    }
 
     // Define ViewModel factory in a companion object
     companion object {
