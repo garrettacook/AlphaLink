@@ -1,7 +1,6 @@
 package com.lgauge.alphalink
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
@@ -161,7 +160,6 @@ class LocationSyncService : Service() {
         return START_STICKY
     }
 
-    @SuppressLint("MissingPermission")
     override fun onDestroy() {
         Log.d(TAG, "onDestroy()")
         cancelNotification()

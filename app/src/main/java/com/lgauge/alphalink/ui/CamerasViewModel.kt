@@ -1,7 +1,6 @@
 package com.lgauge.alphalink.ui
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.util.Log
@@ -135,7 +134,6 @@ class CamerasViewModel(
         }
     }
 
-    @SuppressLint("MissingPermission")
     override fun onCleared() {
         viewModelScope.launch(NonCancellable) {
             cameraRepository.removeAllTickets(TICKET_HOLDER)

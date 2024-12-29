@@ -1,6 +1,7 @@
 package com.lgauge.alphalink.data
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.location.Location
 import android.util.Log
 import androidx.annotation.RequiresPermission
@@ -74,7 +75,7 @@ class CameraRepository(
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun addTicket(address: String, holder: String) {
+    fun addTicket(address: String, holder: String) {
         Log.d(TAG, "addTicket($address, $holder)")
         requireBluetoothAddress(address)
         scope.launch(Dispatchers.Default) {
@@ -92,8 +93,8 @@ class CameraRepository(
         }
     }
 
-    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun removeTicket(address: String, holder: String) {
+    @SuppressLint("MissingPermission")
+    fun removeTicket(address: String, holder: String) {
         Log.d(TAG, "removeTicket($address, $holder)")
         requireBluetoothAddress(address)
         scope.launch(Dispatchers.Default) {
@@ -110,7 +111,6 @@ class CameraRepository(
         }
     }
 
-    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     suspend fun removeAllTickets(holder: String) {
         Log.d(TAG, "removeAllTickets($holder)")
         lateinit var tickets: Map<String, Set<String>>
