@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlin.time.Duration
 
 private const val TAG = "CamerasViewModel"
 
@@ -86,6 +87,8 @@ class CamerasViewModel(
     val anyLocationSyncEnabled = companionDevicesRepository.devices.flatMapLatest { infos ->
         userPreferenceRepository.isLocationSyncEnabled(infos.map { it.address })
     }.map { enabled -> enabled.values.any { it } }
+
+    val bulbDuration: Flow<Duration> = userPreferenceRepository.bulbDuration
 
     init {
         viewModelScope.launch {
@@ -146,6 +149,12 @@ class CamerasViewModel(
     fun setLocationSyncEnabledForAll(enabled: Boolean) {
         companionDevicesRepository.devices.value.forEach {
             setLocationSyncEnabled(it.address, enabled)
+        }
+    }
+
+    fun setBulbDuration(duration: Duration) {
+        viewModelScope.launch {
+            userPreferenceRepository.setBulbDuration(duration)
         }
     }
 
