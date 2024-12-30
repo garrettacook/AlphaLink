@@ -245,13 +245,13 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
             if (result != CameraResult.SUCCESS) return@writeRemoteControlCodes result
 
             it(SHUTTER_FULL_DOWN)
-            withTimeoutOrNull(1500) {
+            val shutterActive = withTimeoutOrNull(1500) {
                 waitForShutter()
             }
 
             it(SHUTTER_HALF_UP)
             it(SHUTTER_FULL_UP)
-            CameraResult.SUCCESS
+            if (shutterActive != null) CameraResult.SUCCESS else CameraResult.FAILED
         }
     }
 
