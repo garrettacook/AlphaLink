@@ -53,7 +53,6 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
         scope.launch {
             servicesDiscovered.filter { it }.collectLatest {
                 //noinspection MissingPermission
-                subscribeToRemoteControlNotifications()
                 enableLocationUpdates()
             }
         }

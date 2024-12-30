@@ -140,6 +140,13 @@ class CameraRepository(
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun subscribeToRemoteControlNotifications(address: String): Boolean {
+        return dataSourceCall(address, false) {
+            subscribeToRemoteControlNotifications()
+        }
+    }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     suspend fun enableLocationUpdates(address: String, enable: Boolean = true): Boolean {
         return dataSourceCall(address, false) {
             enableLocationUpdates(enable)

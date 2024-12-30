@@ -153,7 +153,24 @@ class CamerasViewModel(
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     fun select(address: String?) {
         _selectedAddress.getAndUpdate { address }?.let { removeTicket(it) }
-        address?.let { addTicket(it) }
+        address?.let {
+            addTicket(it)
+
+            viewModelScope.launch {
+                cameraRepository.subscribeToRemoteControlNotifications(it)
+            }
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            cameraRepository.servicesDiscovered.collect { address ->
+                if (address == selectedAddress.value) {
+                    //noinspection MissingPermission
+                    cameraRepository.subscribeToRemoteControlNotifications(address)
+                }
+            }
+        }
     }
 
     private inline fun runWithSelectedCamera(function: CameraRepository.(String) -> CameraResult): CameraResult {
