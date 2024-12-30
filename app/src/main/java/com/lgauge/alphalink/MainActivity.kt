@@ -3,12 +3,14 @@ package com.lgauge.alphalink
 import android.Manifest
 import android.app.PendingIntent
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
+import android.content.ServiceConnection
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Bundle
-import android.os.SystemClock
+import android.os.IBinder
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,7 +20,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +55,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,23 +88,61 @@ import com.lgauge.alphalink.ui.ReorderableLazyColumn
 import com.lgauge.alphalink.ui.SyncState
 import com.lgauge.alphalink.ui.theme.AlphaLinkTheme
 import com.lgauge.alphalink.ui.theme.Bluetooth
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 private const val BATTERY_RED_PERCENT = 15
 
 class MainActivity : ComponentActivity() {
+
+    private val bulbTimerService = MutableStateFlow<BulbTimerService?>(null)
+
+    private val bulbTimerConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            bulbTimerService.value = (service as BulbTimerService.LocalBinder).service
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            bulbTimerService.value = null
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         //enableEdgeToEdge()
         setContent {
             AlphaLinkTheme {
-                Devices()
+                val activeBulbTimer by bulbTimerService.flatMapLatest {
+                    it?.activeTimer ?: MutableStateFlow(null)
+                }.collectAsStateWithLifecycle(null)
+
+                Devices(activeBulbTimer = activeBulbTimer, cancelBulbTimer = {
+                    bulbTimerService.value?.interrupt()
+                })
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+
+        val intent = Intent(this, BulbTimerService::class.java)
+        bindService(intent, bulbTimerConnection, BIND_ABOVE_CLIENT)
+    }
+
+    override fun onStop() {
+        super.onStop()
+
+        unbindService(bulbTimerConnection)
     }
 
     companion object {
@@ -121,7 +163,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun Devices(
     modifier: Modifier = Modifier,
-    camerasViewModel: CamerasViewModel = viewModel(factory = CamerasViewModel.Factory)
+    camerasViewModel: CamerasViewModel = viewModel(factory = CamerasViewModel.Factory),
+    activeBulbTimer: BulbTimerService.BulbTimer? = null,
+    cancelBulbTimer: () -> Unit = { }
 ) {
 
     val cameras by camerasViewModel.cameras.collectAsStateWithLifecycle(emptyMap())
@@ -150,6 +194,8 @@ fun Devices(
             )
         },
         bottomBar = {
+            val bulbDuration by camerasViewModel.bulbDuration.collectAsStateWithLifecycle(30.seconds)
+
             RemoteControlButtons(
                 modifier = Modifier
                     .background(MaterialTheme.colorScheme.surfaceContainer)
@@ -158,7 +204,12 @@ fun Devices(
                 permissionGranted = bluetoothPermissionState.status.isGranted,
                 focus = { camerasViewModel.focus() },
                 shutter = { camerasViewModel.shutter() },
-                record = { camerasViewModel.toggleRecording() }
+                record = { camerasViewModel.toggleRecording() },
+                bulbDuration = bulbDuration,
+                onBulbDurationChange = { camerasViewModel.setBulbDuration(it) },
+                activeBulbTimer = activeBulbTimer,
+                startBulbTimer = { camerasViewModel.startBulbTimer() },
+                cancelBulbTimer = cancelBulbTimer,
             )
         },
         floatingActionButtonPosition = FabPosition.Center,
@@ -216,7 +267,12 @@ fun RemoteControlButtons(
     modifier: Modifier = Modifier,
     focus: suspend () -> CameraResult,
     shutter: suspend () -> CameraResult,
-    record: suspend () -> CameraResult
+    record: suspend () -> CameraResult,
+    bulbDuration: Duration,
+    onBulbDurationChange: (Duration) -> Unit,
+    activeBulbTimer: BulbTimerService.BulbTimer?,
+    startBulbTimer: () -> Unit,
+    cancelBulbTimer: () -> Unit
 ) {
     val enabled = permissionGranted && camera?.connectionState == ConnectionState.CONNECTED
 
@@ -247,7 +303,18 @@ fun RemoteControlButtons(
     }
 
     Column(modifier = modifier) {
-        BulbModeSettings(modifier = Modifier.padding(horizontal = 16.dp))
+        var bulbModeEnabled by rememberSaveable {
+            mutableStateOf(false)
+        }
+
+        BulbModeSettings(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            endTime = activeBulbTimer?.endTime,
+            enabled = bulbModeEnabled,
+            onEnableChange = { bulbModeEnabled = it },
+            durationSeconds = bulbDuration.inWholeSeconds.toInt(),
+            onDurationSecondsChangeFinished = { onBulbDurationChange(it.seconds) }
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -262,8 +329,12 @@ fun RemoteControlButtons(
             val shutterActive = camera?.shutterActive == true
             RemoteControlButton(
                 text = if (shutterActive) "Wait\nor End\nBULB" else "Shutter",
-                enabled = enabled,
-                onClick = { tryCall(shutter) },
+                enabled = enabled && (bulbDuration.isPositive() || !bulbModeEnabled || activeBulbTimer != null),
+                onClick = {
+                    if (activeBulbTimer != null) cancelBulbTimer()
+                    else if (bulbModeEnabled) startBulbTimer()
+                    else tryCall(shutter)
+                },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (shutterActive) Color.DarkGray else Color.White,
                     contentColor = if (shutterActive) Color.White else Color.Black
@@ -310,48 +381,95 @@ fun DurationText(modifier: Modifier = Modifier, totalSeconds: Int) {
 }
 
 @Composable
-fun BulbModeSettings(modifier: Modifier = Modifier) {
+fun BulbModeAlertDialog(
+    onDismissRequest: () -> Unit,
+    onConfirmation: () -> Unit
+) {
+    AlertDialog(
+        icon = {
+            Icon(Icons.Default.Info, contentDescription = "Information Icon")
+        },
+        title = {
+            Text(text = "BULB Mode")
+        },
+        text = {
+            Text(text = "Make sure the camera is in BULB mode.")
+        },
+        onDismissRequest = onDismissRequest,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onConfirmation()
+                }
+            ) {
+                Text("Confirm")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    onDismissRequest()
+                }
+            ) {
+                Text("Cancel")
+            }
+        }
+    )
+}
 
-    var enabled by rememberSaveable {
+@Composable
+fun BulbModeSettings(modifier: Modifier = Modifier, endTime: Long?, enabled: Boolean = true, onEnableChange: (Boolean) -> Unit, durationSeconds: Int, onDurationSecondsChangeFinished: (Int) -> Unit) {
+    var seconds by remember(durationSeconds) {
+        mutableIntStateOf(durationSeconds)
+    }
+
+    var dialogOpen by remember {
         mutableStateOf(false)
     }
 
-    var duration by rememberSaveable {
-        mutableIntStateOf(0)
-    }
-
-    var endTime: Long? by rememberSaveable {
-        mutableStateOf(null)
+    if (dialogOpen) {
+        BulbModeAlertDialog(
+            onDismissRequest = { dialogOpen = false },
+            onConfirmation = {
+                dialogOpen = false
+                onEnableChange(true)
+            }
+        )
     }
 
     Column(modifier = modifier.animateContentSize()) {
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Text(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .clickable {
-                        endTime = SystemClock.elapsedRealtime() + 1000 * duration
-                    },
+                modifier = Modifier.align(Alignment.CenterStart),
                 text = "BULB Timer"
             )
 
-            endTime?.let {
-                CountdownTimer(endTime = it, onEnd = { endTime = null }) { secondsRemaining ->
-                    DurationText(totalSeconds = secondsRemaining)
-                }
-            } ?: DurationText(totalSeconds = duration)
+            if (enabled || endTime != null) {
+                endTime?.let {
+                    CountdownTimer(endTime = it) { secondsRemaining ->
+                        DurationText(totalSeconds = secondsRemaining)
+                    }
+                } ?: DurationText(totalSeconds = seconds)
+            }
 
             Switch(modifier = Modifier.align(Alignment.CenterEnd),
-                enabled = endTime == null,
                 checked = enabled, onCheckedChange = {
-                    enabled = !enabled
-                }
+                    if (it) dialogOpen = true
+                    else onEnableChange(false)
+                },
+                enabled = endTime == null
             )
         }
 
         if (enabled) {
             DurationSliders(
-                totalSeconds = duration, onTotalSecondsChange = { duration = it },
+                totalSeconds = seconds,
+                onTotalSecondsChange = {
+                    seconds = it
+                },
+                onTotalSecondsChangeFinished = {
+                    onDurationSecondsChangeFinished(seconds)
+                },
                 enabled = endTime == null
             )
         } else {
@@ -360,12 +478,10 @@ fun BulbModeSettings(modifier: Modifier = Modifier) {
     }
 }
 
-fun Long.secondsUntilElapsedRealtime(): Long = (this - SystemClock.elapsedRealtime()) / 1000
-
 @Composable
-fun CountdownTimer(endTime: Long, onEnd: () -> Unit, content: @Composable (Int) -> Unit) {
+fun CountdownTimer(endTime: Long, onEnd: () -> Unit = {}, content: @Composable (Int) -> Unit) {
     var secondsRemaining: Int by remember(endTime) {
-        mutableIntStateOf(endTime.secondsUntilElapsedRealtime().toInt())
+        mutableIntStateOf((endTime - System.currentTimeMillis()).toInt() / 1000)
     }
 
     LaunchedEffect(endTime) {

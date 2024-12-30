@@ -31,7 +31,8 @@
         <service
             android:name=".BulbTimerService"
             android:exported="false"
-            android:label="Bulb Timer Service" />
+            android:label="Bulb Timer Service"
+            android:foregroundServiceType="connectedDevice" />
         <service
             android:name=".CameraCompanionService"
             android:exported="true"

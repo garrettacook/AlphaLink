@@ -1,12 +1,14 @@
 package com.lgauge.alphalink
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.content.pm.ServiceInfo
 import android.os.Binder
 import android.os.IBinder
 import android.util.Log
@@ -16,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.lgauge.alphalink.data.CameraRepository
 import com.lgauge.alphalink.data.model.CameraResult
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -37,6 +40,8 @@ class BulbTimerService : Service() {
 
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job)
+
+    private var delayJob: Job? = null
 
     private val notificationManager: NotificationManager by lazy {
         getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -70,31 +75,47 @@ class BulbTimerService : Service() {
         }
 
         cameraRepository.addTicket(address, TICKET_HOLDER)
+
+        doBulb(address, duration)
+
+        cameraRepository.removeTicket(address, TICKET_HOLDER)
+
+        timerMutex.withLock {
+            _activeTimer.value = null
+        }
+    }
+
+    fun interrupt() {
+        Log.d(TAG, "INTERRUPT! $delayJob")
+        delayJob?.cancel()
+    }
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    private suspend fun doBulb(address: String, duration: Long) {
+
         // wait for camera to be connected
         val camera = cameraRepository.cameras.map { it[address] }.filterNotNull()
             .first { it.connected }
+
+        tryShutter(address)?.let { return }
+
+        val job = scope.launch {
+            delay(duration)
+            delay(500)
+        }
+        delayJob = job
 
         var endTime: Long
         timerMutex.withLock {
             endTime = System.currentTimeMillis() + duration
             _activeTimer.value = BulbTimer(address, endTime)
         }
-        sendNotification(endTime, camera.name)
+        updateNotification(endTime, camera.name)
 
-        doBulb(address, duration)
+        job.join()
+        delayJob = null
 
-        cancelNotification()
-        timerMutex.withLock {
-            _activeTimer.value = null
-        }
-    }
-
-    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    private suspend fun doBulb(address: String, duration: Long): CameraResult {
-        tryShutter(address)?.let { return it }
-        delay(duration)
-        tryShutter(address)?.let { return it }
-        return CameraResult.SUCCESS
+        tryShutter(address)?.let { return }
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
@@ -107,36 +128,45 @@ class BulbTimerService : Service() {
         return null
     }
 
-    private fun sendNotification(endTime: Long, cameraName: String) {
-        notificationManager.notify(
-            NOTIFICATION_ID, NotificationCompat.Builder(applicationContext, NOTIFICATION_CHANNEL_ID)
+    private fun buildNotificaton(builderBlock: NotificationCompat.Builder.() -> Unit): Notification {
+        return NotificationCompat.Builder(this, BULB_TIMER_CHANNEL_ID)
                 .setSmallIcon(R.mipmap.alphalink_logo_trimmed)
                 .setContentTitle("Bulb Timer")
-                .setContentText(cameraName)
                 .setOngoing(true)
-                .setWhen(endTime)
-                .setUsesChronometer(true)
-                .setChronometerCountDown(true)
-                .build()
-        )
+            .apply(builderBlock)
+            .build()
+    }
+
+    private fun updateNotification(endTime: Long, cameraName: String) {
+        notificationManager.notify(BULB_TIMER_NOTIFICATION_ID, buildNotificaton {
+            setContentText(cameraName)
+            setWhen(endTime)
+            setUsesChronometer(true)
+            setChronometerCountDown(true)
+            setSilent(true)
+        })
     }
 
     private fun cancelNotification() {
-        notificationManager.cancel(NOTIFICATION_ID)
+        notificationManager.cancel(BULB_TIMER_NOTIFICATION_ID)
     }
 
     override fun onCreate() {
         notificationManager.createNotificationChannel(
             NotificationChannel(
-                NOTIFICATION_CHANNEL_ID,
+                BULB_TIMER_CHANNEL_ID,
                 "Bulb Timer",
-                NotificationManager.IMPORTANCE_HIGH
+                NotificationManager.IMPORTANCE_DEFAULT
             )
         )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         intent?.let {
+            startForeground(BULB_TIMER_NOTIFICATION_ID, buildNotificaton {
+                setContentText("Connecting to camera...")
+            }, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+
             val address = it.getStringExtra(EXTRA_ADDRESS)
             val duration = it.getLongExtra(EXTRA_DURATION, 0)
             if (address != null && duration > 0) {
@@ -150,10 +180,11 @@ class BulbTimerService : Service() {
     }
 
     override fun onDestroy() {
+        cancelNotification()
+        job.cancel()
         scope.launch(NonCancellable) {
             cameraRepository.removeAllTickets(TICKET_HOLDER)
         }
-        job.cancel()
     }
 
     inner class LocalBinder : Binder() {
@@ -165,9 +196,6 @@ class BulbTimerService : Service() {
     }
 
     companion object {
-        const val NOTIFICATION_CHANNEL_ID = "BULB_TIMER"
-        const val NOTIFICATION_ID = 0xB
-
         const val EXTRA_ADDRESS = "address"
         const val EXTRA_DURATION = "duration"
 

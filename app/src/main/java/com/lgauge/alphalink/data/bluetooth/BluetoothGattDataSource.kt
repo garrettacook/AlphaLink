@@ -158,7 +158,7 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
     fun connect(autoConnect: Boolean = false) {
         Log.d(TAG, "Connect: $device")
         if (this::gatt.isInitialized) gatt.connect()
-        else gatt = device.connectGatt(null, autoConnect, callback, TRANSPORT_LE)
+        else gatt = device.connectGatt(context, autoConnect, callback, TRANSPORT_LE)
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)

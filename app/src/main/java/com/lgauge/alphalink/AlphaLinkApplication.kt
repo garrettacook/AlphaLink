@@ -17,9 +17,11 @@ import kotlinx.coroutines.SupervisorJob
 const val BATTERY_WARNING_CHANNEL_ID = "BATTERY_WARNING"
 const val CRITICAL_BATTERY_WARNING_CHANNEL_ID = "BATTERY_WARNING_CRITICAL"
 const val LOCATION_SYNC_CHANNEL_ID = "LOCATION_SERVICE"
+const val BULB_TIMER_CHANNEL_ID = "BULB_TIMER"
 
 const val BATTERY_WARNING_NOTIFICATION_ID = 99
 const val LOCATION_SYNC_NOTIFICATION_ID = 100
+const val BULB_TIMER_NOTIFICATION_ID = 0xBBB
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 
