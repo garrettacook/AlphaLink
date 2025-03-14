@@ -108,7 +108,6 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
 
         return scope.async(Dispatchers.IO) {
             remoteControlMutex.withLock {
-                //TODO: Check for status 144 (GATT_SONY_REMOTE_CONTROL_DISABLED)
                 coroutine {
                     when (writeCharacteristic(characteristic, it)) {
                         GATT_SUCCESS -> CameraResult.SUCCESS
