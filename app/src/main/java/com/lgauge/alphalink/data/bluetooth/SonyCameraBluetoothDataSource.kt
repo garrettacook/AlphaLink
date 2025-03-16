@@ -46,8 +46,8 @@ private val BATTERY_CRITICAL_REPEAT_INTERVAL = 15.seconds
 
 private const val TAG = "SonyCameraBluetoothDataSource"
 
-class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
-    BluetoothGattDataSource(device, context) {
+class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context, fileLogger: FileLogger) :
+    BluetoothGattDataSource(device, context, fileLogger) {
 
     private val notificationManager: NotificationManager by lazy {
         context.getSystemService(NOTIFICATION_SERVICE) as NotificationManager

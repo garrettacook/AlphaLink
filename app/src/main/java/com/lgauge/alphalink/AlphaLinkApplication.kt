@@ -10,9 +10,11 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.lgauge.alphalink.data.CameraRepository
 import com.lgauge.alphalink.data.CompanionDevicesRepository
 import com.lgauge.alphalink.data.UserPreferenceRepository
+import com.lgauge.alphalink.data.bluetooth.FileLogger
 import com.lgauge.alphalink.data.bluetooth.SonyCameraBluetoothDataSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import java.io.File
 
 const val BATTERY_WARNING_CHANNEL_ID = "BATTERY_WARNING"
 const val CRITICAL_BATTERY_WARNING_CHANNEL_ID = "BATTERY_WARNING_CRITICAL"
@@ -36,6 +38,9 @@ class AlphaLinkApplication : Application() {
     lateinit var cameraRepository: CameraRepository
         private set
 
+    lateinit var bluetoothFileLogger: FileLogger
+        private set
+
     override fun onCreate() {
         super.onCreate()
 
@@ -55,6 +60,8 @@ class AlphaLinkApplication : Application() {
             )
         )
 
+        bluetoothFileLogger = FileLogger(File(getExternalFilesDir(null), "bluetooth_log.txt"))
+
         userPreferenceRepository = UserPreferenceRepository(settingsDataStore)
 
         val companionDeviceManager =
@@ -63,7 +70,7 @@ class AlphaLinkApplication : Application() {
 
         val bluetoothManager = getSystemService(BLUETOOTH_SERVICE) as BluetoothManager
         cameraRepository = CameraRepository(scope) { address ->
-            SonyCameraBluetoothDataSource(bluetoothManager.adapter.getRemoteDevice(address), this)
+            SonyCameraBluetoothDataSource(bluetoothManager.adapter.getRemoteDevice(address), this, bluetoothFileLogger)
         }
     }
 
