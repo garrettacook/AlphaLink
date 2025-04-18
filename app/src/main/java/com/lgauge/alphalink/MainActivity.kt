@@ -168,6 +168,9 @@ fun Devices(
                             ) == PERMISSION_GRANTED
                         ) {
                             camerasViewModel.select(it)
+                            if (it != null) {
+                                Toast.makeText(context, "Ensure ${cameras[it]?.name} bluetooth remote control is active", Toast.LENGTH_LONG).show()
+                            }
                         } else {
                             //TODO: Select device after permission granted?
                             bluetoothPermissionState.launchPermissionRequest()
