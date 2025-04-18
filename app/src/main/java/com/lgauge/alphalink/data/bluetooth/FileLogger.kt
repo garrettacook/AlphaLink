@@ -4,7 +4,7 @@ import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
 import java.io.PrintWriter
-import java.time.LocalTime
+import java.time.LocalDateTime
 
 class FileLogger(file: File) : Closeable {
 
@@ -19,7 +19,7 @@ class FileLogger(file: File) : Closeable {
     }
 
     fun write(message: String) {
-        writer.printf("[%tT] ", LocalTime.now())
+        writer.printf("[%tF %<tT] ", LocalDateTime.now())
         writer.println(message)
         writer.flush()
     }

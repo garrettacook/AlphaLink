@@ -61,6 +61,7 @@ class AlphaLinkApplication : Application() {
         )
 
         bluetoothFileLogger = FileLogger(File(getExternalFilesDir(null), "bluetooth_log.txt"))
+        bluetoothFileLogger.write("Application created")
 
         userPreferenceRepository = UserPreferenceRepository(settingsDataStore)
 
