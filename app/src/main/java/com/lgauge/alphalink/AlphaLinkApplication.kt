@@ -32,14 +32,15 @@ class AlphaLinkApplication : Application() {
 
         userPreferenceRepository = UserPreferenceRepository(settingsDataStore)
 
-        val companionDeviceManager =
-            getSystemService(COMPANION_DEVICE_SERVICE) as CompanionDeviceManager
-        companionDevicesRepository = CompanionDevicesRepository(companionDeviceManager)
-
         val bluetoothManager = getSystemService(BLUETOOTH_SERVICE) as BluetoothManager
         cameraRepository = CameraRepository(scope) { address ->
             SonyCameraBluetoothDataSource(bluetoothManager.adapter.getRemoteDevice(address), this)
         }
+
+        val companionDeviceManager =
+            getSystemService(COMPANION_DEVICE_SERVICE) as CompanionDeviceManager
+        companionDevicesRepository = CompanionDevicesRepository(companionDeviceManager, bluetoothManager, this)
+
     }
 
 }

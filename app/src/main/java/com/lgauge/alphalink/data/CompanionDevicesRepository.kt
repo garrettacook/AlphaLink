@@ -1,14 +1,21 @@
 package com.lgauge.alphalink.data
 
+import android.Manifest
+import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanFilter
 import android.companion.AssociationInfo
 import android.companion.AssociationRequest
 import android.companion.BluetoothLeDeviceFilter
 import android.companion.CompanionDeviceManager
+import android.content.Context
 import android.content.IntentSender
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import com.lgauge.alphalink.data.model.AssociationInfoCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,13 +38,22 @@ private val PAIRING_REQUEST = AssociationRequest.Builder()
     )
     .build()
 
-class CompanionDevicesRepository(private val deviceManager: CompanionDeviceManager) {
+class CompanionDevicesRepository(private val deviceManager: CompanionDeviceManager, private val bluetoothManager: BluetoothManager, private val context: Context) {
 
     private val _devices = MutableStateFlow(getMyAssociationsCompat())
     val devices = _devices.asStateFlow()
 
     private fun getMyAssociationsCompat(): List<AssociationInfoCompat> {
-        return deviceManager.myAssociations.map(::AssociationInfoCompat)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            deviceManager.myAssociations.map(::AssociationInfoCompat)
+        } else {
+            deviceManager.associations.map {
+                val name = if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+                    bluetoothManager.adapter.getRemoteDevice(it).name
+                } else null
+                AssociationInfoCompat(it, name)
+            }
+        }
     }
 
     private fun updateDevices() {
@@ -55,6 +71,13 @@ class CompanionDevicesRepository(private val deviceManager: CompanionDeviceManag
                     launcher.launch(IntentSenderRequest.Builder(intentSender).build())
                 }
 
+                // for API level <= 32
+                @Suppress("OVERRIDE_DEPRECATION")
+                override fun onDeviceFound(intentSender: IntentSender) {
+                    launcher.launch(IntentSenderRequest.Builder(intentSender).build())
+                }
+
+                @RequiresApi(Build.VERSION_CODES.TIRAMISU)
                 override fun onAssociationCreated(newAssociation: AssociationInfo) {
                     if (!allowDuplicate) {
                         for (association in deviceManager.myAssociations) {
@@ -77,22 +100,28 @@ class CompanionDevicesRepository(private val deviceManager: CompanionDeviceManag
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun disassociate(associationInfo: AssociationInfo) {
         deviceManager.disassociate(associationInfo.id)
         updateDevices()
     }
 
     fun disassociate(address: String) {
-        for (association in deviceManager.myAssociations) {
-            if (association.address == address) {
-                deviceManager.disassociate(association.id)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            for (association in deviceManager.myAssociations) {
+                if (association.address == address) {
+                    deviceManager.disassociate(association.id)
+                }
             }
+        } else {
+            deviceManager.disassociate(address)
         }
         updateDevices()
     }
 
     companion object {
         val AssociationInfo.address: String
+            @RequiresApi(Build.VERSION_CODES.TIRAMISU)
             get() = deviceMacAddress!!.toString().uppercase()
     }
 }
