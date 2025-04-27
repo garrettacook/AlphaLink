@@ -76,7 +76,7 @@ class LocationSyncService : Service() {
 
     private fun notificationBuilder(): NotificationCompat.Builder {
         return NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.alphalink_logo_trimmed)
+            .setSmallIcon(R.drawable.notification_alphalink)
             .setContentTitle("Location Sync Service")
             .setOngoing(true)
     }
