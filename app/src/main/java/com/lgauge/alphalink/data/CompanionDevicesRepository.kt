@@ -6,6 +6,7 @@ import android.companion.AssociationRequest
 import android.companion.BluetoothLeDeviceFilter
 import android.companion.CompanionDeviceManager
 import android.content.IntentSender
+import android.util.Log
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import com.lgauge.alphalink.data.model.AssociationInfoCompat
@@ -13,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
+
+private const val TAG = "CompanionDevicesRepository"
 
 private const val SONY_MANUFACTURER_ID = 0x012d
 private val CAMERA_HEADER = byteArrayOf(0x03, 0x00)
@@ -56,6 +59,7 @@ class CompanionDevicesRepository(private val deviceManager: CompanionDeviceManag
                     if (!allowDuplicate) {
                         for (association in deviceManager.myAssociations) {
                             if (association.id != newAssociation.id && association.deviceMacAddress == newAssociation.deviceMacAddress) {
+                                Log.i(TAG, "Removing duplicate device association")
                                 deviceManager.disassociate(newAssociation.id)
                                 return
                             }

@@ -3,27 +3,32 @@ package com.lgauge.alphalink
 import android.companion.AssociationInfo
 import android.companion.CompanionDeviceService
 import android.util.Log
+import com.lgauge.alphalink.data.bluetooth.toAnonymizedAddress
+import com.lgauge.alphalink.data.model.AssociationInfoCompat
+
+private const val TAG = "Camera Companion Service"
 
 class CameraCompanionService : CompanionDeviceService() {
 
-    companion object {
-        const val TAG = "Camera Companion Service"
-    }
-
     override fun onCreate() {
-        Log.d(TAG, "onCreate")
+        Log.d(TAG, "onCreate()")
     }
 
     override fun onDestroy() {
-        Log.d(TAG, "onDestroy")
+        Log.d(TAG, "onDestroy()")
+    }
+
+    private fun logAssociation(prefix: String, associationInfo: AssociationInfo) {
+        val info = AssociationInfoCompat(associationInfo)
+        Log.i(TAG, prefix + toAnonymizedAddress(info.address) + info.name?.let { " ($it)" }.orEmpty())
     }
 
     override fun onDeviceAppeared(associationInfo: AssociationInfo) {
-        Log.d(TAG, "Device appeared: ${associationInfo.deviceMacAddress} (${associationInfo.displayName})")
+        logAssociation("Device appeared: ", associationInfo)
     }
 
     override fun onDeviceDisappeared(associationInfo: AssociationInfo) {
-        Log.d(TAG, "Device disappeared: ${associationInfo.deviceMacAddress} (${associationInfo.displayName})")
+        logAssociation("Device disappeared: ", associationInfo)
     }
 
 }

@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.annotation.RequiresPermission
 import com.lgauge.alphalink.data.bluetooth.SonyCameraBluetoothDataSource
 import com.lgauge.alphalink.data.bluetooth.requireBluetoothAddress
+import com.lgauge.alphalink.data.bluetooth.toAnonymizedAddress
 import com.lgauge.alphalink.data.model.CameraResult
 import com.lgauge.alphalink.data.model.CameraState
 import kotlinx.coroutines.CoroutineScope
@@ -71,12 +72,15 @@ class CameraRepository(
     }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
     private fun logTickets() {
-        Log.d(TAG, "Tickets: $tickets")
+        val anonymizedTickets = tickets.mapKeys { (address, _) ->
+            toAnonymizedAddress(address)
+        }
+        Log.d(TAG, "Tickets: $anonymizedTickets")
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     fun addTicket(address: String, holder: String) {
-        Log.d(TAG, "addTicket($address, $holder)")
+        Log.d(TAG, "Add ticket: ${toAnonymizedAddress(address)} for $holder")
         requireBluetoothAddress(address)
         scope.launch(Dispatchers.Default) {
             ticketMutex.withLock {
@@ -95,7 +99,7 @@ class CameraRepository(
 
     @SuppressLint("MissingPermission")
     fun removeTicket(address: String, holder: String) {
-        Log.d(TAG, "removeTicket($address, $holder)")
+        Log.d(TAG, "Remove ticket: ${toAnonymizedAddress(address)} for $holder")
         requireBluetoothAddress(address)
         scope.launch(Dispatchers.Default) {
             ticketMutex.withLock {
@@ -112,7 +116,7 @@ class CameraRepository(
     }
 
     suspend fun removeAllTickets(holder: String) {
-        Log.d(TAG, "removeAllTickets($holder)")
+        Log.d(TAG, "Remove all tickets: for $holder")
         lateinit var tickets: Map<String, Set<String>>
         ticketMutex.withLock {
             tickets = this.tickets

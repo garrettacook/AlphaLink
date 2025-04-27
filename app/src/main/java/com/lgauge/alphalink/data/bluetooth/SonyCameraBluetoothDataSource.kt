@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -57,7 +58,7 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
             servicesDiscovered.filter { it }.collectLatest {
                 //noinspection MissingPermission
                 while (!enableLocationUpdates()) {
-                    Log.w(TAG, "Failed to enable location updates! Retrying...")
+                    Log.w(TAG, "Failed to enable location updates on $device! Retrying...")
                 }
             }
         }
@@ -74,14 +75,20 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
             FOCUS_FAILED -> Focus.FAILED
             else -> null
         }
+    }.onEach {
+        Log.d(TAG, "$device focus $it")
     }.filterNotNull()
 
     val recording = remoteControlStatusChanged.filter { it[1] == RECORDING }.map {
         it[2] == RECORDING_STARTED
+    }.onEach {
+        Log.d(TAG, "$device recording $it")
     }.stateIn(scope, SharingStarted.Eagerly, false)
 
     val shutterActive = remoteControlStatusChanged.filter { it[1] == SHUTTER }.map {
         it[2] == SHUTTER_ACTIVE
+    }.onEach {
+        Log.d(TAG, "$device shutter $it")
     }.stateIn(scope, SharingStarted.Eagerly, false)
 
     val _locationSynced = MutableStateFlow(false)
