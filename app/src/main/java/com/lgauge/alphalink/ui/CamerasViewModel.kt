@@ -19,7 +19,6 @@ import com.lgauge.alphalink.AlphaLinkApplication
 import com.lgauge.alphalink.LocationSyncService
 import com.lgauge.alphalink.data.CameraRepository
 import com.lgauge.alphalink.data.CompanionDevicesRepository
-import com.lgauge.alphalink.data.CompanionDevicesRepository.Companion.address
 import com.lgauge.alphalink.data.UserPreferenceRepository
 import com.lgauge.alphalink.data.model.CameraResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -47,7 +46,7 @@ class CamerasViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val cameras: Flow<Map<String, CameraUiState>> =
         companionDevicesRepository.devices.flatMapLatest { infos ->
-            val associatedInfos = infos.associateBy { it.address!! }
+            val associatedInfos = infos.associateBy { it.address }
             combine(
                 userPreferenceRepository.isLocationSyncEnabled(associatedInfos.keys),
                 cameraRepository.cameras
@@ -56,7 +55,7 @@ class CamerasViewModel(
                     val activeCamera = activeCameras[address]
                     CameraUiState(
                         address = address,
-                        name = info.displayName?.toString() ?: address,
+                        name = info.toString(),
                         connectionState = when (activeCamera?.connected) {
                             null -> ConnectionState.DISCONNECTED
                             false -> ConnectionState.SEARCHING
@@ -82,7 +81,7 @@ class CamerasViewModel(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val anyLocationSyncEnabled = companionDevicesRepository.devices.flatMapLatest { infos ->
-        userPreferenceRepository.isLocationSyncEnabled(infos.map { it.address!! })
+        userPreferenceRepository.isLocationSyncEnabled(infos.map { it.address })
     }.map { enabled -> enabled.values.any { it } }
 
     private fun isPermissionGranted(permission: String): Boolean {

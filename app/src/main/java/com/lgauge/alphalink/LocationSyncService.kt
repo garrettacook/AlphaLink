@@ -20,7 +20,6 @@ import com.google.android.gms.location.Granularity
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
-import com.lgauge.alphalink.data.CompanionDevicesRepository.Companion.address
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -137,7 +136,7 @@ class LocationSyncService : Service() {
 
         scope.launch {
             application.companionDevicesRepository.devices.collectLatest { infos ->
-                application.userPreferenceRepository.isLocationSyncEnabled(infos.map { it.address!! })
+                application.userPreferenceRepository.isLocationSyncEnabled(infos.map { it.address })
                     .collect {
                         it.forEach { (address, enabled) ->
                             if (enabled) {

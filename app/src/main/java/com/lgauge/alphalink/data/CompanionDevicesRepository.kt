@@ -8,6 +8,7 @@ import android.companion.CompanionDeviceManager
 import android.content.IntentSender
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
+import com.lgauge.alphalink.data.model.AssociationInfoCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -29,11 +30,15 @@ private val PAIRING_REQUEST = AssociationRequest.Builder()
 
 class CompanionDevicesRepository(private val deviceManager: CompanionDeviceManager) {
 
-    private val _devices = MutableStateFlow<List<AssociationInfo>>(deviceManager.myAssociations)
+    private val _devices = MutableStateFlow(getMyAssociationsCompat())
     val devices = _devices.asStateFlow()
 
+    private fun getMyAssociationsCompat(): List<AssociationInfoCompat> {
+        return deviceManager.myAssociations.map(::AssociationInfoCompat)
+    }
+
     private fun updateDevices() {
-        _devices.value = deviceManager.myAssociations
+        _devices.value = getMyAssociationsCompat()
     }
 
     suspend fun associate(
@@ -83,7 +88,7 @@ class CompanionDevicesRepository(private val deviceManager: CompanionDeviceManag
     }
 
     companion object {
-        val AssociationInfo.address: String?
-            get() = deviceMacAddress?.toString()?.uppercase()
+        val AssociationInfo.address: String
+            get() = deviceMacAddress!!.toString().uppercase()
     }
 }
