@@ -67,12 +67,17 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
         } else null) ?: device.address
     }
 
+    private fun logAndFileLog(msg: String, log: (String, String) -> Int = Log::d) {
+        log(TAG, msg)
+        fileLogger.write(msg)
+    }
+
     private val callback = object : BluetoothGattCallback() {
 
         @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
-            Log.d(
-                TAG, "Connection state change (status $status): ${gatt.device} ${
+            logAndFileLog(
+                "Connection state change (status $status): ${gatt.device} ${
                     when (newState) {
                         STATE_CONNECTING -> "CONNECTING"
                         STATE_CONNECTED -> "CONNECTED"
@@ -82,12 +87,11 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
                     }
                 }"
             )
-            fileLogger.write("onConnectionStateChange; Address: ${gatt.device.address}, Status: $status, New State: $newState")
 
             if (status == GATT_SUCCESS && newState == STATE_CONNECTED) {
                 _connected.value = true
                 while (!gatt.discoverServices()) {
-                    Log.w(TAG, "Failed to start service discovery on ${gatt.device}! Retrying...")
+                    logAndFileLog(log = Log::w, msg = "Failed to start service discovery on ${gatt.device}! Retrying...")
                 }
             } else {
                 _servicesDiscovered.value = false
@@ -96,8 +100,7 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
-            Log.d(TAG, "Services discovered (status $status): ${gatt.device}")
-            fileLogger.write("onServicesDiscovered; Address: ${gatt.device.address}, Status: $status")
+            logAndFileLog("Services discovered (status $status): ${gatt.device}")
             _servicesDiscovered.value = status == GATT_SUCCESS
         }
 
@@ -106,16 +109,15 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
             characteristic: Characteristic,
             value: ByteArray
         ) {
-            Log.d(TAG, "Characteristic changed: ${gatt.device} ${characteristic.uuid}")
-            fileLogger.write("onCharacteristicChanged; Address: ${gatt.device.address}, Characteristic: ${characteristic.uuid}, Value: ${value.contentToString()}")
+            logAndFileLog("Characteristic changed: ${gatt.device} ${characteristic.uuid}")
             scope.launch {
                 _characteristicChanged.emit(Pair(characteristic, value))
             }
         }
 
         override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
-            Log.d(TAG, "Characteristic read completed (status $status): ${gatt.device} ${characteristic.uuid}")
-            if (status != GATT_SUCCESS) Log.w(TAG, "Characteristic read failed!")
+            logAndFileLog("Characteristic read completed (status $status): ${gatt.device} ${characteristic.uuid}")
+            if (status != GATT_SUCCESS) logAndFileLog(log = Log::w, msg = "Characteristic read failed!")
             scope.launch {
                 _characteristicRead.emit(Pair(characteristic, value))
             }
@@ -126,8 +128,7 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
             characteristic: Characteristic,
             status: Int
         ) {
-            Log.d(TAG, "Characteristic write completed (status $status): ${gatt.device} ${characteristic.uuid}")
-            fileLogger.write("onCharacteristicWrite; Address: ${gatt.device.address}, Characteristic: ${characteristic.uuid}, Status: $status")
+            logAndFileLog("Characteristic write completed (status $status): ${gatt.device} ${characteristic.uuid}")
             scope.launch {
                 _characteristicWrite.emit(Pair(characteristic, status))
             }
@@ -138,8 +139,7 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
             descriptor: Descriptor,
             status: Int
         ) {
-            Log.d(TAG, "Descriptor write completed (status $status): ${gatt.device} ${descriptor.uuid}")
-            fileLogger.write("onDescriptorWrite; Address: ${gatt.device.address}, Descriptor: ${descriptor.uuid}, Status: $status")
+            logAndFileLog("Descriptor write completed (status $status): ${gatt.device} ${descriptor.uuid}")
             scope.launch {
                 _descriptorWrite.emit(Pair(descriptor, status))
             }
@@ -149,15 +149,14 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     fun connect(autoConnect: Boolean = false) {
-        Log.d(TAG, "Connect: $device")
-        fileLogger.write("connect; Address: ${device.address}")
+        logAndFileLog("Connect: $device")
         if (this::gatt.isInitialized) gatt.connect()
         else gatt = device.connectGatt(null, autoConnect, callback, TRANSPORT_LE)
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     fun disconnect() {
-        Log.d(TAG, "Disconnect: $device")
+        logAndFileLog("Disconnect: $device")
         gatt.disconnect()
     }
 
@@ -179,13 +178,13 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     suspend fun readCharacteristic(characteristic: Characteristic): ByteArray? {
-        Log.d(TAG, "Read characteristic: ${gatt.device} ${characteristic.uuid}")
+        logAndFileLog("Read characteristic: ${gatt.device} ${characteristic.uuid}")
         return scope.async(Dispatchers.IO) {
             operationMutex.withLock {
                 if (gatt.readCharacteristic(characteristic)) {
                     _characteristicRead.first { it.first == characteristic }.second
                 } else {
-                    Log.w(TAG, "Failed to read characteristic: ${gatt.device} ${characteristic.uuid}")
+                    logAndFileLog(log = Log::w, msg = "Failed to read characteristic: ${gatt.device} ${characteristic.uuid}")
                     null
                 }
             }
@@ -194,15 +193,14 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     suspend fun writeCharacteristic(characteristic: Characteristic, value: ByteArray): Int {
-        Log.d(TAG, "Write characteristic: ${gatt.device} ${characteristic.uuid}")
+        logAndFileLog("Write characteristic: ${gatt.device} ${characteristic.uuid}")
         return scope.async(Dispatchers.IO) {
             operationMutex.withLock {
                 val result = gatt.writeCharacteristic(characteristic, value, WRITE_TYPE_DEFAULT)
-                fileLogger.write("writeCharacteristic; Address: ${gatt.device.address}, Characteristic: ${characteristic.uuid}, Value: ${value.contentToString()}, Return: $result")
                 if (result == BluetoothStatusCodes.SUCCESS) {
                     _characteristicWrite.first { it.first == characteristic }.second
                 } else {
-                    Log.w(TAG, "Failed to write characteristic (status $result): ${gatt.device} ${characteristic.uuid}")
+                    logAndFileLog(log = Log::w, msg = "Failed to write characteristic (status $result): ${gatt.device} ${characteristic.uuid}")
                     result
                 }
             }
@@ -211,15 +209,14 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     suspend fun writeDescriptor(descriptor: Descriptor, value: ByteArray): Int {
-        Log.d(TAG, "Write descriptor: ${gatt.device} ${descriptor.uuid}")
+        logAndFileLog("Write descriptor: ${gatt.device} ${descriptor.uuid}")
         return scope.async(Dispatchers.IO) {
             operationMutex.withLock {
                 val result = gatt.writeDescriptor(descriptor, value)
-                fileLogger.write("writeDescriptor; Address: ${gatt.device.address}, Descriptor: ${descriptor.uuid}, Value: ${value.contentToString()}, Return: $result")
                 if (result == BluetoothStatusCodes.SUCCESS) {
                     _descriptorWrite.first { it.first == descriptor }.second
                 } else {
-                    Log.w(TAG, "Failed to write descriptor (status $result): ${gatt.device} ${descriptor.uuid}")
+                    logAndFileLog(log = Log::w, msg = "Failed to write descriptor (status $result): ${gatt.device} ${descriptor.uuid}")
                     result
                 }
             }
@@ -228,7 +225,7 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     suspend fun subscribe(characteristic: Characteristic): Boolean {
-        Log.d(TAG, "Subscribe: ${gatt.device} ${characteristic.uuid}")
+        logAndFileLog("Subscribe: ${gatt.device} ${characteristic.uuid}")
         if (!gatt.setCharacteristicNotification(characteristic, true)) {
             return false
         }
@@ -244,7 +241,7 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     fun close() {
-        Log.d(TAG, "Close: ${gatt.device}")
+        logAndFileLog("Close: ${gatt.device}")
         gatt.close()
         scope.cancel()
     }
