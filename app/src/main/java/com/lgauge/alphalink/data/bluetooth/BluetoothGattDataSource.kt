@@ -71,8 +71,8 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
 
             if (status == GATT_SUCCESS && newState == STATE_CONNECTED) {
                 _connected.value = true
-                if (!gatt.discoverServices()) {
-                    Log.w(TAG, "Failed to start service discovery!")
+                while (!gatt.discoverServices()) {
+                    Log.w(TAG, "Failed to start service discovery! Retrying...")
                 }
             } else {
                 _connected.value = false

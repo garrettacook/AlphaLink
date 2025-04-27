@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt.GATT_SUCCESS
 import android.content.Context
 import android.location.Location
+import android.util.Log
 import androidx.annotation.RequiresPermission
 import com.lgauge.alphalink.data.model.CameraResult
 import com.lgauge.alphalink.data.model.Focus
@@ -24,6 +25,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
+
+private const val TAG = "SonyCameraBluetoothDataSource"
 
 class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
     BluetoothGattDataSource(device, context) {
@@ -53,7 +56,9 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
         scope.launch {
             servicesDiscovered.filter { it }.collectLatest {
                 //noinspection MissingPermission
-                enableLocationUpdates()
+                while (!enableLocationUpdates()) {
+                    Log.w(TAG, "Failed to enable location updates! Retrying...")
+                }
             }
         }
     }
@@ -171,8 +176,10 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
                 val service = getService(LOCATION_SERVICE) ?: return@withLock false
                 val value = if (enable) ENABLE else DISABLE
                 for (uuid in LOCATION_ENABLE_CHARACTERISTICS) {
-                    service.getCharacteristic(uuid)?.let {
-                        writeCharacteristic(it, value)
+                    service.getCharacteristic(uuid)?.let { characteristic ->
+                        if (writeCharacteristic(characteristic, value) != GATT_SUCCESS) {
+                            return@withLock false
+                        }
                     }
                 }
                 true
@@ -183,11 +190,10 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     suspend fun updateLocation(location: Location): Boolean {
         return locationUpdatesMutex.withLock {
-            getCharacteristic(LOCATION_SERVICE, LOCATION_CHARACTERISTIC)?.let {
-                val success =
-                    writeCharacteristic(it, generateLocationBytes(location)) == GATT_SUCCESS
-                _locationSynced.value = success
-                success
+            getCharacteristic(LOCATION_SERVICE, LOCATION_CHARACTERISTIC)?.let { characteristic ->
+                (writeCharacteristic(characteristic, generateLocationBytes(location)) == GATT_SUCCESS).also {
+                    _locationSynced.value = it
+                }
             } ?: false
         }
     }
