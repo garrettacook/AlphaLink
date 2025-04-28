@@ -95,6 +95,7 @@ class CamerasViewModel(
                         application.startForegroundService(intent)
                     } else {
                         Log.w(TAG, "Cannot start location sync service due to missing permissions")
+                        setLocationSyncEnabledForAll(false)
                     }
                 } else {
                     application.stopService(intent)
@@ -116,6 +117,12 @@ class CamerasViewModel(
     fun setLocationSyncEnabled(address: String, enabled: Boolean) {
         viewModelScope.launch {
             userPreferenceRepository.setLocationSyncEnabled(address, enabled)
+        }
+    }
+
+    fun setLocationSyncEnabledForAll(enabled: Boolean) {
+        companionDevicesRepository.devices.value.forEach {
+            setLocationSyncEnabled(it.address, enabled)
         }
     }
 
