@@ -523,15 +523,18 @@ fun Device(
                 )
             }
 
+            val requestNotificationsPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { }
+
             val requestServicePermissionsLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestMultiplePermissions()
             ) { granted ->
-                if (granted.values.all { it }) setLocationSyncEnabled(true)
+                if (granted.values.all { it }) {
+                    setLocationSyncEnabled(true)
+                    requestNotificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
             }
-
-            val requestPermissionLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.RequestPermission()
-            ) { }
 
             Switch(modifier = Modifier.padding(horizontal = 8.dp),
                 checked = camera.locationSyncEnabled, onCheckedChange = {
@@ -543,7 +546,7 @@ fun Device(
                             )
                         ) {
                             setLocationSyncEnabled(true)
-                            requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            requestNotificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
                             requestServicePermissionsLauncher.launch(
                                 arrayOf(
