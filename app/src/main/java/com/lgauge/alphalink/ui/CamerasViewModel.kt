@@ -84,18 +84,13 @@ class CamerasViewModel(
         userPreferenceRepository.isLocationSyncEnabled(infos.map { it.address })
     }.map { enabled -> enabled.values.any { it } }
 
-    private fun isPermissionGranted(permission: String): Boolean {
-        return ContextCompat.checkSelfPermission(application, permission) == PERMISSION_GRANTED
-    }
-
     init {
         viewModelScope.launch {
             val intent = Intent(application, LocationSyncService::class.java)
             anyLocationSyncEnabled.collect { enabled ->
                 if (enabled) {
-                    if (isPermissionGranted(Manifest.permission.BLUETOOTH_CONNECT) && isPermissionGranted(
-                            Manifest.permission.ACCESS_FINE_LOCATION
-                        )
+                    if (ContextCompat.checkSelfPermission(application, Manifest.permission.ACCESS_FINE_LOCATION) == PERMISSION_GRANTED
+                        && ContextCompat.checkSelfPermission(application, Manifest.permission.BLUETOOTH_CONNECT) == PERMISSION_GRANTED
                     ) {
                         application.startForegroundService(intent)
                     } else {
