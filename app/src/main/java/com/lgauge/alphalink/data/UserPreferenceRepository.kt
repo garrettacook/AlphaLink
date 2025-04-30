@@ -1,21 +1,59 @@
 package com.lgauge.alphalink.data
 
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.lgauge.alphalink.data.bluetooth.requireBluetoothAddress
+import com.lgauge.alphalink.data.bluetooth.toAnonymizedAddress
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
+private const val TAG = "UserPreferenceRepository"
+
+private fun <K, V : Any> Map<K, V?>.filterNotNullValues(): Map<K, V> {
+    return filterValues { it != null }.mapValues { (_, v) -> v!! }
+}
+
 class UserPreferenceRepository(private val dataStore: DataStore<Preferences>) {
+
+    private val deviceOrderKey = stringPreferencesKey("device_order")
+
+    private val deviceOrder = dataStore.data.map { it.deviceOrder() }
+
+    private fun Preferences.deviceOrder(): List<String> {
+        return this[deviceOrderKey]?.split(' ') ?: emptyList()
+    }
+
+    suspend fun editDeviceOrder(mutator: MutableList<String>.() -> Unit) {
+        dataStore.edit {
+            val list = it.deviceOrder().toMutableList()
+            mutator(list)
+            it[deviceOrderKey] = list.joinToString(" ")
+        }
+    }
+
+    fun <D> sortedDevices(devices: Map<String, D>): Flow<List<D>> {
+        return deviceOrder.map { orderList ->
+            val map = devices.toMutableMap()
+            val list = ArrayList<D>(devices.size)
+
+            orderList.forEach { address ->
+                map.remove(address)?.let { list.add(it) }
+            }
+            map.forEach { (address, device) ->
+                Log.w(TAG, "Device address ${toAnonymizedAddress(address)} not found in ordered list")
+                list.add(device)
+            }
+
+            list
+        }
+    }
 
     private fun locationSyncKey(address: String) =
         booleanPreferencesKey(requireBluetoothAddress(address))
-
-    private fun orderKey(address: String) =
-        intPreferencesKey("order_${requireBluetoothAddress(address)}")
 
     fun isLocationSyncEnabled(address: String): Flow<Boolean> {
         val key = locationSyncKey(address)
@@ -38,16 +76,4 @@ class UserPreferenceRepository(private val dataStore: DataStore<Preferences>) {
         }
     }
 
-    fun <D> sortedDevices(iterable: Iterable<D>, addressSelector: (D) -> String): Flow<List<D>> {
-        return dataStore.data.map { data ->
-            iterable.sortedByDescending {
-                data[orderKey(addressSelector(it))]
-            }
-        }
-    }
-
-}
-
-private fun <K, V : Any> Map<K, V?>.filterNotNullValues(): Map<K, V> {
-    return filterValues { it != null }.mapValues { (_, v) -> v!! }
 }

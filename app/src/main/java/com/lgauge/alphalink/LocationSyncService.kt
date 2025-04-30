@@ -88,8 +88,8 @@ class LocationSyncService : Service() {
 
     private suspend fun updateNotification(sentTo: Set<String>) {
         val connectedCameras = application.userPreferenceRepository.sortedDevices(
-            application.cameraRepository.cameras.value.values
-        ) { it.address }.first()
+            application.cameraRepository.cameras.value
+        ).first()
 
         val text = if (connectedCameras.isEmpty()) "No cameras connected" else {
             connectedCameras.joinToString("\n") {

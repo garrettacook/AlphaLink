@@ -16,6 +16,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,13 +24,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -77,6 +77,7 @@ import com.lgauge.alphalink.data.model.CameraResult
 import com.lgauge.alphalink.ui.CameraUiState
 import com.lgauge.alphalink.ui.CamerasViewModel
 import com.lgauge.alphalink.ui.ConnectionState
+import com.lgauge.alphalink.ui.ReorderableLazyColumn
 import com.lgauge.alphalink.ui.SyncState
 import com.lgauge.alphalink.ui.theme.AlphaLinkTheme
 import com.lgauge.alphalink.ui.theme.Bluetooth
@@ -160,6 +161,9 @@ fun Devices(
                 val context = LocalContext.current
                 DeviceList(
                     cameras = sortedCameras,
+                    onMoveCamera = { fromAddress, toAddress ->
+                        camerasViewModel.moveDevice(fromAddress, toAddress)
+                    },
                     selectedDevice = selectedAddress,
                     selectDevice = {
                         if (ContextCompat.checkSelfPermission(
@@ -419,6 +423,7 @@ fun IntSlider(
 @Composable
 fun DeviceList(
     cameras: List<CameraUiState>,
+    onMoveCamera: (fromAddress: String, toAddress: String) -> Unit,
     selectedDevice: String?, selectDevice: (String?) -> Unit,
     removeDevice: (String) -> Unit,
     setLocationSyncEnabled: (String, Boolean) -> Unit,
@@ -432,17 +437,24 @@ fun DeviceList(
             Text("No devices")
         }
     } else {
-        LazyColumn(modifier = modifier.padding(vertical = 4.dp)) {
-            items(cameras) { camera ->
-                Device(
-                    camera = camera,
-                    selected = camera.address == selectedDevice,
-                    select = { selectDevice(camera.address) },
-                    deselect = { selectDevice(null) },
-                    remove = { removeDevice(camera.address) },
-                    setLocationSyncEnabled = { setLocationSyncEnabled(camera.address, it) }
-                )
-            }
+        ReorderableLazyColumn(
+            cameras,
+            key = { it.address },
+            onMove = onMoveCamera,
+            modifier = modifier
+                .fillMaxHeight()
+                .padding(vertical = 4.dp)
+        ) { camera, itemModifier, interactionSource ->
+            Device(
+                modifier = itemModifier,
+                camera = camera,
+                interactionSource = interactionSource,
+                selected = camera.address == selectedDevice,
+                select = { selectDevice(camera.address) },
+                deselect = { selectDevice(null) },
+                remove = { removeDevice(camera.address) },
+                setLocationSyncEnabled = { setLocationSyncEnabled(camera.address, it) }
+            )
         }
     }
 }
@@ -450,6 +462,7 @@ fun DeviceList(
 @Composable
 fun Device(
     camera: CameraUiState,
+    interactionSource: MutableInteractionSource,
     selected: Boolean, select: () -> Unit, deselect: () -> Unit,
     remove: () -> Unit,
     setLocationSyncEnabled: (Boolean) -> Unit,
@@ -467,6 +480,7 @@ fun Device(
     }
 
     Card(
+        interactionSource = interactionSource,
         modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         onClick = {
             if (!selected) {

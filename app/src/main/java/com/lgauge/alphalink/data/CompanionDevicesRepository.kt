@@ -47,7 +47,7 @@ class CompanionDevicesRepository(private val deviceManager: CompanionDeviceManag
     suspend fun associate(
         launcher: ActivityResultLauncher<IntentSenderRequest>,
         allowDuplicate: Boolean = false
-    ): Boolean {
+    ): AssociationInfoCompat? {
         return suspendCancellableCoroutine { continuation ->
             deviceManager.associate(PAIRING_REQUEST, object : CompanionDeviceManager.Callback() {
 
@@ -66,11 +66,11 @@ class CompanionDevicesRepository(private val deviceManager: CompanionDeviceManag
                         }
                     }
                     updateDevices()
-                    continuation.resume(true)
+                    continuation.resume(AssociationInfoCompat(newAssociation))
                 }
 
                 override fun onFailure(error: CharSequence?) {
-                    continuation.resume(false)
+                    continuation.resume(null)
                 }
 
             }, null)

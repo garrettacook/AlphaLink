@@ -20,6 +20,7 @@ import com.lgauge.alphalink.LocationSyncService
 import com.lgauge.alphalink.data.CameraRepository
 import com.lgauge.alphalink.data.CompanionDevicesRepository
 import com.lgauge.alphalink.data.UserPreferenceRepository
+import com.lgauge.alphalink.data.bluetooth.toAnonymizedAddress
 import com.lgauge.alphalink.data.model.CameraResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
@@ -75,8 +77,8 @@ class CamerasViewModel(
         }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val sortedCameras: Flow<List<CameraUiState>> = cameras.flatMapLatest { cameraStates ->
-        userPreferenceRepository.sortedDevices(cameraStates.values) { it.address }
+    val sortedCameras: Flow<List<CameraUiState>> = cameras.flatMapLatest {
+        userPreferenceRepository.sortedDevices(it)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -87,7 +89,8 @@ class CamerasViewModel(
     init {
         viewModelScope.launch {
             val intent = Intent(application, LocationSyncService::class.java)
-            anyLocationSyncEnabled.collect { enabled ->
+            // distinctUntilChanged prevents the service's onStartCommand from being called every time user preferences are modified
+            anyLocationSyncEnabled.distinctUntilChanged().collect { enabled ->
                 if (enabled) {
                     if (ContextCompat.checkSelfPermission(application, Manifest.permission.ACCESS_FINE_LOCATION) == PERMISSION_GRANTED
                         && ContextCompat.checkSelfPermission(application, Manifest.permission.BLUETOOTH_CONNECT) == PERMISSION_GRANTED
@@ -106,12 +109,31 @@ class CamerasViewModel(
 
     fun addDevice(launcher: ActivityResultLauncher<IntentSenderRequest>) {
         viewModelScope.launch {
-            companionDevicesRepository.associate(launcher)
+            companionDevicesRepository.associate(launcher)?.let { info ->
+                userPreferenceRepository.editDeviceOrder { add(info.address) }
+            }
         }
     }
 
     fun removeDevice(address: String) {
-        companionDevicesRepository.disassociate(address)
+        viewModelScope.launch {
+            companionDevicesRepository.disassociate(address)
+            userPreferenceRepository.editDeviceOrder { remove(address) }
+        }
+    }
+
+    fun moveDevice(address: String, toAddress: String) {
+        viewModelScope.launch {
+            userPreferenceRepository.editDeviceOrder {
+                val toIndex = indexOf(toAddress)
+                if (toIndex >= 0) {
+                    remove(address)
+                    add(toIndex, address)
+                } else {
+                    Log.w(TAG, "Unable to reorder devices: ${toAnonymizedAddress(toAddress)} not found in order list")
+                }
+            }
+        }
     }
 
     fun setLocationSyncEnabled(address: String, enabled: Boolean) {
