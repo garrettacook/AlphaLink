@@ -92,8 +92,9 @@ class CameraRepository(
                         it + (address to dataSourceFactory(address))
                     } else it
                 }[address]?.connect(true)
+
+                logTickets()
             }
-            logTickets()
         }
     }
 
@@ -110,8 +111,9 @@ class CameraRepository(
 
                     dataSources.getAndUpdate { it - address }[address]?.close()
                 }
+
+                logTickets()
             }
-            logTickets()
         }
     }
 
@@ -125,7 +127,6 @@ class CameraRepository(
         for (address in tickets.keys) {
             removeTicket(address, holder)
         }
-        logTickets()
     }
 
     private inline fun <T> dataSourceCall(
