@@ -26,6 +26,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -213,13 +215,14 @@ class LocationSyncService : Service() {
     @RequiresPermission(value = "android.permission.BLUETOOTH_CONNECT")
     private fun updateLocation(location: Location) {
         scope.launch(Dispatchers.IO) {
-            val sentTo: MutableSet<String> = mutableSetOf()
 
-            application.cameraRepository.cameras.value.keys.forEach {
-                if (application.cameraRepository.updateLocation(it, location)) {
-                    sentTo.add(it)
+            val sentTo = application.cameraRepository.cameras.value.keys.map {
+                async {
+                    if (application.cameraRepository.updateLocation(it, location)) {
+                        it
+                    } else null
                 }
-            }
+            }.awaitAll().filterNotNull().toSet()
 
             updateNotification(sentTo)
         }
