@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.widget.Toast
@@ -108,7 +109,10 @@ fun Devices(
     val cameras by camerasViewModel.cameras.collectAsStateWithLifecycle(emptyMap())
     val selectedAddress by camerasViewModel.selectedAddress.collectAsStateWithLifecycle()
 
-    val bluetoothPermissionState = rememberPermissionState(Manifest.permission.BLUETOOTH_CONNECT)
+    val bluetoothPermissionGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val bluetoothPermissionState = rememberPermissionState(Manifest.permission.BLUETOOTH_CONNECT)
+        bluetoothPermissionState.status.isGranted
+    } else true
 
     Scaffold(modifier = modifier,
         topBar = {
@@ -136,7 +140,7 @@ fun Devices(
                     .background(MaterialTheme.colorScheme.surfaceContainer)
                     .padding(8.dp),
                 camera = selectedAddress?.let { cameras[it] },
-                permissionGranted = bluetoothPermissionState.status.isGranted,
+                permissionGranted = bluetoothPermissionGranted,
                 focus = { camerasViewModel.focus() },
                 shutter = { camerasViewModel.shutter() },
                 record = { camerasViewModel.toggleRecording() }
@@ -166,18 +170,10 @@ fun Devices(
                     },
                     selectedDevice = selectedAddress,
                     selectDevice = {
-                        if (ContextCompat.checkSelfPermission(
-                                context,
-                                bluetoothPermissionState.permission
-                            ) == PERMISSION_GRANTED
-                        ) {
-                            camerasViewModel.select(it)
-                            if (it != null) {
-                                Toast.makeText(context, "Ensure ${cameras[it]?.name} bluetooth remote control is active", Toast.LENGTH_LONG).show()
-                            }
-                        } else {
-                            //TODO: Select device after permission granted?
-                            bluetoothPermissionState.launchPermissionRequest()
+                        //noinspection MissingPermission this is only called when permission is already granted
+                        camerasViewModel.select(it)
+                        if (it != null) {
+                            Toast.makeText(context, "Ensure ${cameras[it]?.name} bluetooth remote control is active", Toast.LENGTH_LONG).show()
                         }
                     },
                     removeDevice = { camerasViewModel.removeDevice(it) },
@@ -484,7 +480,7 @@ fun Device(
         modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         onClick = {
             if (!selected) {
-                if (isPermissionGranted(Manifest.permission.BLUETOOTH_CONNECT)) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || isPermissionGranted(Manifest.permission.BLUETOOTH_CONNECT)) {
                     select()
                 } else {
                     requestBluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
@@ -546,7 +542,9 @@ fun Device(
             ) { granted ->
                 if (granted.values.all { it }) {
                     setLocationSyncEnabled(true)
-                    requestNotificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        requestNotificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                 }
             }
 
@@ -555,12 +553,13 @@ fun Device(
                     if (camera.locationSyncEnabled) {
                         setLocationSyncEnabled(false)
                     } else {
-                        if (isPermissionGranted(Manifest.permission.BLUETOOTH_CONNECT) && isPermissionGranted(
-                                Manifest.permission.ACCESS_FINE_LOCATION
-                            )
+                        if ((Build.VERSION.SDK_INT < Build.VERSION_CODES.S || isPermissionGranted(Manifest.permission.BLUETOOTH_CONNECT))
+                            && isPermissionGranted(Manifest.permission.ACCESS_FINE_LOCATION)
                         ) {
                             setLocationSyncEnabled(true)
-                            requestNotificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                requestNotificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
                         } else {
                             requestServicePermissionsLauncher.launch(
                                 arrayOf(

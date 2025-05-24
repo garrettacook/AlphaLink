@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.os.Build
 import android.util.Log
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
@@ -93,7 +94,7 @@ class CamerasViewModel(
             anyLocationSyncEnabled.distinctUntilChanged().collect { enabled ->
                 if (enabled) {
                     if (ContextCompat.checkSelfPermission(application, Manifest.permission.ACCESS_FINE_LOCATION) == PERMISSION_GRANTED
-                        && ContextCompat.checkSelfPermission(application, Manifest.permission.BLUETOOTH_CONNECT) == PERMISSION_GRANTED
+                        && (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || ContextCompat.checkSelfPermission(application, Manifest.permission.BLUETOOTH_CONNECT) == PERMISSION_GRANTED)
                     ) {
                         application.startForegroundService(intent)
                     } else {
@@ -164,7 +165,7 @@ class CamerasViewModel(
 
     override fun onCleared() {
         viewModelScope.launch(NonCancellable) {
-            if (ContextCompat.checkSelfPermission(application, Manifest.permission.BLUETOOTH_CONNECT) == PERMISSION_GRANTED) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || ContextCompat.checkSelfPermission(application, Manifest.permission.BLUETOOTH_CONNECT) == PERMISSION_GRANTED) {
                 cameraRepository.removeAllTickets(TICKET_HOLDER)
             }
         }
@@ -198,7 +199,7 @@ class CamerasViewModel(
 
     private inline fun runWithSelectedCamera(function: CameraRepository.(String) -> CameraResult): CameraResult {
         return _selectedAddress.value?.let {
-            if (ContextCompat.checkSelfPermission(application, Manifest.permission.BLUETOOTH_CONNECT) == PERMISSION_GRANTED) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || ContextCompat.checkSelfPermission(application, Manifest.permission.BLUETOOTH_CONNECT) == PERMISSION_GRANTED) {
                 cameraRepository.function(it)
             } else CameraResult.PERMISSION_DENIED
         } ?: CameraResult.NO_CAMERA

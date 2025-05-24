@@ -58,13 +58,12 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
     val characteristicChanged = _characteristicChanged.asSharedFlow()
 
     fun getName(): String {
-        return (if (ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.BLUETOOTH_CONNECT
-            ) == PERMISSION_GRANTED
+        val name = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PERMISSION_GRANTED
         ) {
             device.name
-        } else null) ?: device.address
+        } else null
+        return name ?: device.address
     }
 
     private val callback = object : BluetoothGattCallback() {

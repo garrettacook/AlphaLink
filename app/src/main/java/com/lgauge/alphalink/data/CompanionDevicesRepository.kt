@@ -9,7 +9,7 @@ import android.companion.BluetoothLeDeviceFilter
 import android.companion.CompanionDeviceManager
 import android.content.Context
 import android.content.IntentSender
-import android.content.pm.PackageManager
+import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.os.Build
 import android.util.Log
 import androidx.activity.result.ActivityResultLauncher
@@ -48,7 +48,9 @@ class CompanionDevicesRepository(private val deviceManager: CompanionDeviceManag
             deviceManager.myAssociations.map(::AssociationInfoCompat)
         } else {
             deviceManager.associations.map {
-                val name = if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+                val name = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PERMISSION_GRANTED
+                ) {
                     bluetoothManager.adapter.getRemoteDevice(it).name
                 } else null
                 AssociationInfoCompat(it, name)
