@@ -8,6 +8,7 @@ import android.companion.AssociationRequest
 import android.companion.BluetoothLeDeviceFilter
 import android.companion.CompanionDeviceManager
 import android.content.Context
+import android.content.Context.COMPANION_DEVICE_SERVICE
 import android.content.IntentSender
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.os.Build
@@ -63,11 +64,13 @@ class CompanionDevicesRepository(private val deviceManager: CompanionDeviceManag
     }
 
     suspend fun associate(
+        activityContext: Context,
         launcher: ActivityResultLauncher<IntentSenderRequest>,
         allowDuplicate: Boolean = false
     ): AssociationInfoCompat? {
         return suspendCancellableCoroutine { continuation ->
-            deviceManager.associate(PAIRING_REQUEST, object : CompanionDeviceManager.Callback() {
+            val deviceManagerWithActivity = activityContext.getSystemService(COMPANION_DEVICE_SERVICE) as CompanionDeviceManager
+            deviceManagerWithActivity.associate(PAIRING_REQUEST, object : CompanionDeviceManager.Callback() {
 
                 override fun onAssociationPending(intentSender: IntentSender) {
                     launcher.launch(IntentSenderRequest.Builder(intentSender).build())
@@ -78,6 +81,8 @@ class CompanionDevicesRepository(private val deviceManager: CompanionDeviceManag
                 override fun onDeviceFound(intentSender: IntentSender) {
                     launcher.launch(IntentSenderRequest.Builder(intentSender).build())
                 }
+
+                //TODO: Handle association created call back on older versions
 
                 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
                 override fun onAssociationCreated(newAssociation: AssociationInfo) {

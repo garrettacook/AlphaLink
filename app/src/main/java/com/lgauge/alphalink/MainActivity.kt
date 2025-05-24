@@ -1,6 +1,9 @@
 package com.lgauge.alphalink
 
 import android.Manifest
+import android.app.Activity
+import android.bluetooth.BluetoothDevice
+import android.companion.CompanionDeviceManager
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -148,11 +151,19 @@ fun Devices(
         },
         floatingActionButtonPosition = FabPosition.Center,
         floatingActionButton = {
+            val context = LocalContext.current
             val launcher =
                 rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+                    if (it.resultCode == Activity.RESULT_OK) {
+                        val device: BluetoothDevice? = it.data?.getParcelableExtra(CompanionDeviceManager.EXTRA_DEVICE)
+                        device?.let {
 
+                        }
+                    } else {
+
+                    }
                 }
-            FloatingActionButton(onClick = { camerasViewModel.addDevice(launcher) }) {
+            FloatingActionButton(onClick = { camerasViewModel.addDevice(context, launcher) }) {
                 Icon(Icons.Filled.Add, "Add device")
             }
         },

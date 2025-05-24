@@ -2,6 +2,7 @@ package com.lgauge.alphalink.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.os.Build
@@ -108,9 +109,9 @@ class CamerasViewModel(
         }
     }
 
-    fun addDevice(launcher: ActivityResultLauncher<IntentSenderRequest>) {
+    fun addDevice(activityContext: Context, launcher: ActivityResultLauncher<IntentSenderRequest>) {
         viewModelScope.launch {
-            companionDevicesRepository.associate(launcher)?.let { info ->
+            companionDevicesRepository.associate(activityContext, launcher)?.let { info ->
                 userPreferenceRepository.editDeviceOrder { add(info.address) }
             }
         }
