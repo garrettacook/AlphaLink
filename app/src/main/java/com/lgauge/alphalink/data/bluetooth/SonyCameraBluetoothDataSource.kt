@@ -91,7 +91,7 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
         Log.d(TAG, "$device shutter $it")
     }.stateIn(scope, SharingStarted.Eagerly, false)
 
-    val _locationSynced = MutableStateFlow(false)
+    private val _locationSynced = MutableStateFlow(false)
     val locationSynced = _locationSynced.asStateFlow()
 
     init {
