@@ -63,6 +63,7 @@ class CamerasViewModel(
                             false -> ConnectionState.SEARCHING
                             true -> ConnectionState.CONNECTED
                         },
+                        batteryPercentage = activeCamera?.batteryPercentage ?: -1,
                         locationSyncEnabled = locationSyncEnabled[address] ?: false,
                         locationSyncState = when (activeCamera?.locationSynced) {
                             null -> SyncState.NOT_SYNCED

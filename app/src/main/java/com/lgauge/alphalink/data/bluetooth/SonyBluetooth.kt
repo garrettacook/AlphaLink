@@ -7,14 +7,19 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.UUID
 
-val LOCATION_SERVICE = UUID.fromString("8000dd00-dd00-ffff-ffff-ffffffffffff")
+// Don't know what else this service/characteristic does
+val INFO_SERVICE: UUID = UUID.fromString("8000cc00-cc00-ffff-ffff-ffffffffffff")
+val INFO_CHARACTERISTIC = bluetoothUUID("cc10")
+const val BATTERY_INFO_INDEX = 13
+
+val LOCATION_SERVICE: UUID = UUID.fromString("8000dd00-dd00-ffff-ffff-ffffffffffff")
 val LOCATION_ENABLE_CHARACTERISTICS = listOf(bluetoothUUID("dd30"), bluetoothUUID("dd31"))
 val LOCATION_CHARACTERISTIC = bluetoothUUID("dd11")
 
 val ENABLE = byteArrayOf(0x01)
 val DISABLE = byteArrayOf(0x00)
 
-val REMOTE_CONTROL_SERVICE = UUID.fromString("8000ff00-ff00-ffff-ffff-ffffffffffff")
+val REMOTE_CONTROL_SERVICE: UUID = UUID.fromString("8000ff00-ff00-ffff-ffff-ffffffffffff")
 val REMOTE_CONTROL_OUTGOING_CHARACTERISTIC = bluetoothUUID("ff01")
 
 val SHUTTER_HALF_DOWN = byteArrayOf(1, 0x07)

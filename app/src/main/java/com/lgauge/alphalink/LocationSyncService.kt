@@ -51,11 +51,6 @@ private val locationRequest by lazy {
 
 class LocationSyncService : Service() {
 
-    companion object {
-        const val NOTIFICATION_CHANNEL_ID = "LOCATION_SERVICE"
-        const val NOTIFICATION_ID = 100
-    }
-
     private val notificationManager: NotificationManager by lazy {
         getSystemService(NOTIFICATION_SERVICE) as NotificationManager
     }
@@ -71,7 +66,7 @@ class LocationSyncService : Service() {
 
         notificationManager.createNotificationChannel(
             NotificationChannel(
-                NOTIFICATION_CHANNEL_ID,
+                LOCATION_SYNC_CHANNEL_ID,
                 "Location Sync Service",
                 NotificationManager.IMPORTANCE_DEFAULT
             )
@@ -79,7 +74,7 @@ class LocationSyncService : Service() {
     }
 
     private fun notificationBuilder(): NotificationCompat.Builder {
-        return NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+        return NotificationCompat.Builder(this, LOCATION_SYNC_CHANNEL_ID)
             .setSmallIcon(R.drawable.notification_alphalink)
             .setContentTitle("Location Sync Service")
             .setOngoing(true)
@@ -112,7 +107,7 @@ class LocationSyncService : Service() {
             }
 
             notificationManager.notify(
-                NOTIFICATION_ID, notificationBuilder()
+                LOCATION_SYNC_NOTIFICATION_ID, notificationBuilder()
                     .setOnlyAlertOnce(sentTo == previousSentTo)
                     .setContentText(text)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -123,7 +118,7 @@ class LocationSyncService : Service() {
     }
 
     private fun cancelNotification() {
-        notificationManager.cancel(NOTIFICATION_ID)
+        notificationManager.cancel(LOCATION_SYNC_NOTIFICATION_ID)
     }
 
     @RequiresPermission(allOf = [Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.BLUETOOTH_CONNECT])
@@ -138,7 +133,7 @@ class LocationSyncService : Service() {
         }
 
         ServiceCompat.startForeground(
-            this, NOTIFICATION_ID, notificationBuilder()
+            this, LOCATION_SYNC_NOTIFICATION_ID, notificationBuilder()
                 .setContentText("Service started")
                 .build(),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION

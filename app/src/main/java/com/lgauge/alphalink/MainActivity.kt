@@ -84,6 +84,9 @@ import com.lgauge.alphalink.ui.theme.Bluetooth
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private const val BATTERY_RED_PERCENT = 15
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -504,19 +507,55 @@ fun Device(
             }
 
             Row(modifier = Modifier.weight(1f)) {
-                Text(camera.name, Modifier.padding(end = 4.dp))
+                Text(camera.name)
+
+                val padding = Modifier.padding(start = 4.dp)
                 when (camera.connectionState) {
                     ConnectionState.CONNECTED -> Icon(
                         painterResource(R.drawable.baseline_bluetooth_connected_24),
-                        "Connected", tint = Bluetooth
+                        "Connected", tint = Bluetooth,
+                        modifier = padding
                     )
 
                     ConnectionState.SEARCHING -> Icon(
                         painterResource(R.drawable.baseline_bluetooth_searching_24),
-                        "Searching", tint = Color.Gray
+                        "Searching", tint = Color.Gray,
+                        modifier = padding
                     )
 
                     ConnectionState.DISCONNECTED -> {}
+                }
+
+                if (camera.batteryPercentage != -1) {
+                    Row {
+                        if (camera.batteryPercentage >= 0) {
+                            Icon(
+                                painterResource(
+                                    when ((camera.batteryPercentage / (100.0 / 7)).roundToInt()) {
+                                        0 -> R.drawable.baseline_battery_0_bar_24
+                                        1 -> R.drawable.baseline_battery_1_bar_24
+                                        2 -> R.drawable.baseline_battery_2_bar_24
+                                        3 -> R.drawable.baseline_battery_3_bar_24
+                                        4 -> R.drawable.baseline_battery_4_bar_24
+                                        5 -> R.drawable.baseline_battery_5_bar_24
+                                        6 -> R.drawable.baseline_battery_6_bar_24
+                                        7 -> R.drawable.baseline_battery_full_24
+                                        else -> R.drawable.baseline_battery_unknown_24
+                                    }
+                                ),
+                                "Battery Level",
+                                tint = if (camera.batteryPercentage > BATTERY_RED_PERCENT) LocalContentColor.current else Color.Red,
+                                modifier = padding
+                            )
+                            Text((if (camera.batteryPercentage == 0) "~" else "") + "${camera.batteryPercentage}%")
+                        } else {
+                            Icon(
+                                painterResource(R.drawable.baseline_battery_unknown_24),
+                                "Unable to read battery level",
+                                modifier = padding
+                            )
+                        }
+                    }
                 }
             }
 

@@ -49,6 +49,7 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
     private val _connected = MutableStateFlow(false)
     private val _servicesDiscovered = MutableStateFlow(false)
     private val _characteristicChanged = MutableSharedFlow<Pair<Characteristic, ByteArray>>()
+    private val _characteristicRead = MutableSharedFlow<Pair<Characteristic, ByteArray>>()
     private val _characteristicWrite = MutableSharedFlow<Pair<Characteristic, Int>>()
     private val _descriptorWrite = MutableSharedFlow<Pair<Descriptor, Int>>()
 
@@ -88,8 +89,8 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
                     Log.w(TAG, "Failed to start service discovery on ${gatt.device}! Retrying...")
                 }
             } else {
-                _connected.value = false
                 _servicesDiscovered.value = false
+                _connected.value = false
             }
         }
 
@@ -106,6 +107,14 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
             Log.d(TAG, "Characteristic changed: ${gatt.device} ${characteristic.uuid}")
             scope.launch {
                 _characteristicChanged.emit(Pair(characteristic, value))
+            }
+        }
+
+        override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+            Log.d(TAG, "Characteristic read completed (status $status): ${gatt.device} ${characteristic.uuid}")
+            Log.w(TAG, "Characteristic read failed!")
+            scope.launch {
+                _characteristicRead.emit(Pair(characteristic, value))
             }
         }
 
@@ -149,13 +158,39 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
     fun getServices(): List<Service> = gatt.services
     fun getService(uuid: UUID): Service? = gatt.getService(uuid)
 
-    private val writeMutex = Mutex()
+    protected fun getCharacteristic(serviceUuid: UUID, characteristicUuid: UUID): Characteristic? {
+        return getService(serviceUuid)?.getCharacteristic(characteristicUuid)
+    }
+
+    protected fun Characteristic.isCharacteristic(
+        serviceUuid: UUID,
+        characteristicUuid: UUID
+    ): Boolean {
+        return service.uuid == serviceUuid && uuid == characteristicUuid
+    }
+
+    private val operationMutex = Mutex()
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    suspend fun readCharacteristic(characteristic: Characteristic): ByteArray? {
+        Log.d(TAG, "Read characteristic: ${gatt.device} ${characteristic.uuid}")
+        return scope.async(Dispatchers.IO) {
+            operationMutex.withLock {
+                if (gatt.readCharacteristic(characteristic)) {
+                    _characteristicRead.first { it.first == characteristic }.second
+                } else {
+                    Log.w(TAG, "Failed to read characteristic: ${gatt.device} ${characteristic.uuid}")
+                    null
+                }
+            }
+        }.await()
+    }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     suspend fun writeCharacteristic(characteristic: Characteristic, value: ByteArray): Int {
         Log.d(TAG, "Write characteristic: ${gatt.device} ${characteristic.uuid}")
         return scope.async(Dispatchers.IO) {
-            writeMutex.withLock {
+            operationMutex.withLock {
                 val result = gatt.writeCharacteristic(characteristic, value, WRITE_TYPE_DEFAULT)
                 if (result == BluetoothStatusCodes.SUCCESS) {
                     _characteristicWrite.first { it.first == characteristic }.second
@@ -171,7 +206,7 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
     suspend fun writeDescriptor(descriptor: Descriptor, value: ByteArray): Int {
         Log.d(TAG, "Write descriptor: ${gatt.device} ${descriptor.uuid}")
         return scope.async(Dispatchers.IO) {
-            writeMutex.withLock {
+            operationMutex.withLock {
                 val result = gatt.writeDescriptor(descriptor, value)
                 if (result == BluetoothStatusCodes.SUCCESS) {
                     _descriptorWrite.first { it.first == descriptor }.second
