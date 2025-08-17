@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.File
+import java.time.LocalDateTime
 import java.util.UUID
 
 private const val TAG = "BluetoothGattDataSource"
@@ -70,6 +72,28 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
     private fun logAndFileLog(msg: String, log: (String, String) -> Int = Log::d) {
         log(TAG, msg)
         fileLogger.write(msg)
+    }
+
+    @OptIn(ExperimentalStdlibApi::class)
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    private fun scanAllValues() {
+        scope.launch {
+            val filename = String.format("%tF_%<tH-%<tM-%<tS.csv", LocalDateTime.now())
+            val writer = File(context.getExternalFilesDir(null), filename).printWriter()
+
+            logAndFileLog("Scanning characteristic values...")
+            writer.println("service,characteristic,value")
+            for (service in getServices()) {
+                for (characteristic in service.characteristics) {
+                    if (characteristic.containsProperty(Characteristic.PROPERTY_READ)) {
+                        val value = readCharacteristic(characteristic)
+                        writer.println("${service.uuid},${characteristic.uuid},0x${value?.toHexString()}")
+                    }
+                }
+            }
+            writer.close()
+            logAndFileLog("Characteristic value scan saved to $filename")
+        }
     }
 
     private val callback = object : BluetoothGattCallback() {
