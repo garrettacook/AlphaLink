@@ -119,6 +119,8 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
                         )
                         delay(BATTERY_CRITICAL_REPEAT_INTERVAL)
                     }
+                } else {
+                    notificationManager.cancel(device.address, BATTERY_WARNING_NOTIFICATION_ID)
                 }
             }
         }
