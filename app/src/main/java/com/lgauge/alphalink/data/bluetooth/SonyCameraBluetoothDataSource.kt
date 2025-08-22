@@ -42,7 +42,7 @@ private val POLL_INTERVAL = 10.seconds
 
 private const val BATTERY_WARNING_LEVEL = 25
 private val BATTERY_RANGES = listOf(16..20, 21..25)
-private val BATTERY_CRITICAL_REPEAT_INTERVAL = 30.seconds
+private val BATTERY_CRITICAL_REPEAT_INTERVAL = 15.seconds
 
 private const val TAG = "SonyCameraBluetoothDataSource"
 
