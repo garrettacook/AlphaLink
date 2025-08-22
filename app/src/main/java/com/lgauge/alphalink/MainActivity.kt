@@ -506,7 +506,10 @@ fun Device(
                 Icon(Icons.Filled.Delete, "Forget device", tint = Color.Red)
             }
 
-            Row(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(camera.name)
 
                 val padding = Modifier.padding(start = 4.dp)
@@ -526,37 +529,21 @@ fun Device(
                     ConnectionState.DISCONNECTED -> {}
                 }
 
-                if (camera.batteryPercentage != -1) {
-                    Row {
-                        if (camera.batteryPercentage >= 0) {
-                            Icon(
-                                painterResource(
-                                    when ((camera.batteryPercentage / (100.0 / 7)).roundToInt()) {
-                                        0 -> R.drawable.baseline_battery_0_bar_24
-                                        1 -> R.drawable.baseline_battery_1_bar_24
-                                        2 -> R.drawable.baseline_battery_2_bar_24
-                                        3 -> R.drawable.baseline_battery_3_bar_24
-                                        4 -> R.drawable.baseline_battery_4_bar_24
-                                        5 -> R.drawable.baseline_battery_5_bar_24
-                                        6 -> R.drawable.baseline_battery_6_bar_24
-                                        7 -> R.drawable.baseline_battery_full_24
-                                        else -> R.drawable.baseline_battery_unknown_24
-                                    }
-                                ),
-                                "Battery Level",
-                                tint = if (camera.batteryPercentage > BATTERY_RED_PERCENT) LocalContentColor.current else Color.Red,
-                                modifier = padding
-                            )
-                            Text((if (camera.batteryPercentage == 0) "~" else "") + "${camera.batteryPercentage}%")
-                        } else {
-                            Icon(
-                                painterResource(R.drawable.baseline_battery_unknown_24),
-                                "Unable to read battery level",
-                                modifier = padding
-                            )
+                if (camera.batteryPercentages.size > 1) {
+                    Column(modifier = padding) {
+                        camera.batteryPercentages.forEachIndexed { i, percentage ->
+                            Row {
+                                Text("${i + 1}")
+                                if (percentage >= 0) {
+                                    Battery(percentage)
+                                }
+                            }
                         }
                     }
+                } else if (camera.batteryPercentages.size == 1) {
+                    Battery(camera.batteryPercentages.first())
                 }
+
             }
 
             when {
@@ -610,6 +597,37 @@ fun Device(
                         }
                     }
                 }
+            )
+        }
+    }
+}
+
+@Composable
+fun Battery(batteryPercentage: Int, modifier: Modifier = Modifier) {
+    Row(modifier = modifier) {
+        if (batteryPercentage >= 0) {
+            Icon(
+                painterResource(
+                    when ((batteryPercentage / (100.0 / 7)).roundToInt()) {
+                        0 -> R.drawable.baseline_battery_0_bar_24
+                        1 -> R.drawable.baseline_battery_1_bar_24
+                        2 -> R.drawable.baseline_battery_2_bar_24
+                        3 -> R.drawable.baseline_battery_3_bar_24
+                        4 -> R.drawable.baseline_battery_4_bar_24
+                        5 -> R.drawable.baseline_battery_5_bar_24
+                        6 -> R.drawable.baseline_battery_6_bar_24
+                        7 -> R.drawable.baseline_battery_full_24
+                        else -> R.drawable.baseline_battery_unknown_24
+                    }
+                ),
+                "Battery Level",
+                tint = if (batteryPercentage > BATTERY_RED_PERCENT) LocalContentColor.current else Color.Red,
+            )
+            Text((if (batteryPercentage == 0) "~" else "") + "${batteryPercentage}%")
+        } else {
+            Icon(
+                painterResource(R.drawable.baseline_battery_unknown_24),
+                "Unable to read battery level",
             )
         }
     }

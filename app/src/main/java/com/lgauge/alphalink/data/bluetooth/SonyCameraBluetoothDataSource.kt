@@ -53,18 +53,18 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
         context.getSystemService(NOTIFICATION_SERVICE) as NotificationManager
     }
 
-    private val _batteryPercentage = MutableStateFlow(-1)
-    val batteryPercentage = _batteryPercentage.asStateFlow()
+    private val _batteryPercentages = MutableStateFlow(emptyList<Int>())
+    val batteryPercentages = _batteryPercentages.asStateFlow()
 
     private val _locationSynced = MutableStateFlow(false)
     val locationSynced = _locationSynced.asStateFlow()
 
     private suspend fun poll() {
         Log.d(TAG, "Polling $device...")
-        _batteryPercentage.value = if (servicesDiscovered.value) {
+        _batteryPercentages.value = if (servicesDiscovered.value) {
             //noinspection MissingPermission
-            readBatteryPercentage()
-        } else -1
+            readBatteryPercentages()
+        } else emptyList()
     }
 
     init {
@@ -93,37 +93,54 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
         }
 
         scope.launch {
-            batteryPercentage.distinctUntilChanged { old, new ->
-                BATTERY_RANGES.any { old in it && new in it }
-            }.collectLatest { percent ->
-                if (percent in 1..BATTERY_WARNING_LEVEL) {
-                    notificationManager.notify(
-                        device.address, BATTERY_WARNING_NOTIFICATION_ID,
-                        NotificationCompat.Builder(context, BATTERY_WARNING_CHANNEL_ID)
-                            .setSmallIcon(R.drawable.baseline_battery_alert_24)
-                            .setLargeIcon(Icon.createWithResource(context, R.drawable.baseline_battery_alert_24))
-                            .setContentTitle("Camera Battery Low")
-                            .setContentText("${getName()} has $percent% battery remaining!")
-                            .build()
-                    )
-                } else if (percent == 0) {
+            batteryPercentages.distinctUntilChanged { olds, news ->
+                olds.size == news.size && olds.zip(news).all { (old, new) ->
+                    BATTERY_RANGES.any { old in it && new in it }
+                }
+            }.collectLatest { percents ->
+                if (percents.any { it == 0 }) {
                     while (isActive) {
                         notificationManager.notify(
                             device.address, BATTERY_WARNING_NOTIFICATION_ID,
                             NotificationCompat.Builder(context, CRITICAL_BATTERY_WARNING_CHANNEL_ID)
                                 .setSmallIcon(R.drawable.baseline_battery_alert_24)
                                 .setLargeIcon(Icon.createWithResource(context, R.drawable.baseline_battery_alert_24))
-                                .setContentTitle("Camera Battery Critical")
-                                .setContentText("${getName()} is about to run out of battery!")
+                                .setContentTitle("${getName()} Battery Critical")
+                                .setContentText(fullBatteryText(percents))
                                 .build()
                         )
                         delay(BATTERY_CRITICAL_REPEAT_INTERVAL)
                     }
+                } else if (percents.any { it in 1..BATTERY_WARNING_LEVEL }) {
+                    notificationManager.notify(
+                        device.address, BATTERY_WARNING_NOTIFICATION_ID,
+                        NotificationCompat.Builder(context, BATTERY_WARNING_CHANNEL_ID)
+                            .setSmallIcon(R.drawable.baseline_battery_alert_24)
+                            .setLargeIcon(Icon.createWithResource(context, R.drawable.baseline_battery_alert_24))
+                            .setContentTitle("${getName()} Battery Low")
+                            .setContentText(fullBatteryText(percents))
+                            .build()
+                    )
                 } else {
                     notificationManager.cancel(device.address, BATTERY_WARNING_NOTIFICATION_ID)
                 }
             }
         }
+    }
+
+    private fun fullBatteryText(percents: List<Int>): String {
+        return when (percents.size) {
+            0 -> "No batteries installed"
+            1 -> "The battery " + batteryText(percents.first())
+            else -> percents.mapIndexed { index, percent ->
+                if (percent !in 1..BATTERY_WARNING_LEVEL) null
+                else "Battery ${index + 1} " + batteryText(percent)
+            }.filterNotNull().joinToString("\n")
+        }
+    }
+
+    private fun batteryText(percent: Int): String {
+        return if (percent == 0) "is about to run out!" else "has $percent% remaining!"
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
@@ -172,13 +189,18 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun readBatteryPercentage(): Int {
+    suspend fun readBatteryPercentages(): List<Int> {
         val characteristic = getCharacteristic(INFO_SERVICE, INFO_CHARACTERISTIC)
-            ?: return -11
+            ?: return emptyList()
 
-        val data = readCharacteristic(characteristic) ?: return -12
-        if (data.size <= BATTERY_INFO_INDEX) return -13
-        return data[BATTERY_INFO_INDEX].toInt()
+        val data = readCharacteristic(characteristic) ?: return emptyList()
+
+        if (data.size < INFO_LENGTH) {
+            Log.w(TAG, "Camera info data is shorter than expected: ${data.size} < $INFO_LENGTH")
+            return emptyList()
+        }
+
+        return parseBatteryInfo(data)
     }
 
     private val remoteControlMutex = Mutex()

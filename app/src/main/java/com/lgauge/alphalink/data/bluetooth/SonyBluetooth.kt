@@ -10,7 +10,26 @@ import java.util.UUID
 // Don't know what else this service/characteristic does
 val INFO_SERVICE: UUID = UUID.fromString("8000cc00-cc00-ffff-ffff-ffffffffffff")
 val INFO_CHARACTERISTIC = bluetoothUUID("cc10")
-const val BATTERY_INFO_INDEX = 13
+const val INFO_LENGTH = 19
+const val BATTERY_STATE_INDEX = 6
+const val BATTERY_PERCENTAGE_INDEX = 13
+const val SECOND_BATTERY_PERCENTAGE_INDEX = 17
+
+fun parseBatteryInfo(data: ByteArray): List<Int> {
+    val state1 = data[BATTERY_STATE_INDEX]
+    val state2 = data[BATTERY_STATE_INDEX + 1]
+
+    val percentage = if (state1 != 0.toByte()) data[BATTERY_PERCENTAGE_INDEX].toInt() else -1
+
+    if (state1 == 2.toByte() || state2 != 0.toByte()) {
+        // battery grip exists?
+        val secondPercentage = if (state2 != 0.toByte()) data[SECOND_BATTERY_PERCENTAGE_INDEX].toInt() else -1
+
+        return listOf(percentage, secondPercentage)
+    } else {
+        return listOf(percentage)
+    }
+}
 
 val LOCATION_SERVICE: UUID = UUID.fromString("8000dd00-dd00-ffff-ffff-ffffffffffff")
 val LOCATION_ENABLE_CHARACTERISTICS = listOf(bluetoothUUID("dd30"), bluetoothUUID("dd31"))

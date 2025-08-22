@@ -4,7 +4,7 @@ data class CameraUiState(
     val address: String,
     val name: String,
     val connectionState: ConnectionState,
-    val batteryPercentage: Int,
+    val batteryPercentages: List<Int>,
     val locationSyncEnabled: Boolean,
     val locationSyncState: SyncState,
     val shutterActive: Boolean,

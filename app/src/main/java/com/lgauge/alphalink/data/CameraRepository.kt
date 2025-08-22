@@ -52,16 +52,16 @@ class CameraRepository(
         sources.map { (key, value) ->
             combine(
                 value.connected,
-                value.batteryPercentage,
+                value.batteryPercentages,
                 value.shutterActive,
                 value.recording,
                 value.locationSynced,
-            ) { connected, batteryPercentage, shutterActive, recording, locationSynced ->
+            ) { connected, batteryPercentages, shutterActive, recording, locationSynced ->
                 CameraState(
                     key,
                     value.getName(),
                     connected,
-                    batteryPercentage,
+                    batteryPercentages,
                     shutterActive,
                     recording,
                     locationSynced
