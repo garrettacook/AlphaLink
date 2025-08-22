@@ -112,7 +112,7 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
 
         override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
             Log.d(TAG, "Characteristic read completed (status $status): ${gatt.device} ${characteristic.uuid}")
-            Log.w(TAG, "Characteristic read failed!")
+            if (status != GATT_SUCCESS) Log.w(TAG, "Characteristic read failed!")
             scope.launch {
                 _characteristicRead.emit(Pair(characteristic, value))
             }
