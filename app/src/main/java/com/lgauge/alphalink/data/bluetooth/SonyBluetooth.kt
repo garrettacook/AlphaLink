@@ -11,6 +11,7 @@ import java.util.UUID
 val INFO_SERVICE: UUID = UUID.fromString("8000cc00-cc00-ffff-ffff-ffffffffffff")
 val INFO_CHARACTERISTIC = bluetoothUUID("cc10")
 const val INFO_LENGTH = 19
+const val DC_COUPLER = 3
 const val BATTERY_STATE_INDEX = 6
 const val BATTERY_PERCENTAGE_INDEX = 13
 const val SECOND_BATTERY_PERCENTAGE_INDEX = 17
@@ -18,6 +19,11 @@ const val SECOND_BATTERY_PERCENTAGE_INDEX = 17
 fun parseBatteryInfo(data: ByteArray): List<Int> {
     val state1 = data[BATTERY_STATE_INDEX]
     val state2 = data[BATTERY_STATE_INDEX + 1]
+    val coupler = data[DC_COUPLER]
+
+    if (coupler == 1.toByte()) {
+        return emptyList()
+    }
 
     val percentage = if (state1 != 0.toByte()) data[BATTERY_PERCENTAGE_INDEX].toInt() else -1
 

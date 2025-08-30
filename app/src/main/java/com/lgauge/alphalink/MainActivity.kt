@@ -243,7 +243,11 @@ fun Devices(
                         ) {
                             camerasViewModel.select(it)
                             if (it != null) {
-                                Toast.makeText(context, "Ensure ${cameras[it]?.name} bluetooth remote control is active", Toast.LENGTH_LONG).show()
+                                Toast.makeText(
+                                    context,
+                                    "Ensure ${cameras[it]?.name} bluetooth remote control is active",
+                                    Toast.LENGTH_LONG
+                                ).show()
                             }
                         } else {
                             //TODO: Select device after permission granted?
@@ -661,8 +665,16 @@ fun Device(
                     ConnectionState.DISCONNECTED -> {}
                 }
 
-                if (camera.batteryPercentages.size > 1) {
-                    Column(modifier = padding) {
+                when (camera.batteryPercentages?.size) {
+                    null -> {}
+                    0 -> Icon(
+                        painterResource(R.drawable.baseline_power_24),
+                        "DC Power",
+                        modifier = padding
+                    )
+
+                    1 -> Battery(camera.batteryPercentages.first())
+                    else -> Column(modifier = padding) {
                         camera.batteryPercentages.forEachIndexed { i, percentage ->
                             Row {
                                 Text("${i + 1}")
@@ -672,10 +684,7 @@ fun Device(
                             }
                         }
                     }
-                } else if (camera.batteryPercentages.size == 1) {
-                    Battery(camera.batteryPercentages.first())
                 }
-
             }
 
             when {

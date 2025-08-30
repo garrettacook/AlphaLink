@@ -54,7 +54,7 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
         context.getSystemService(NOTIFICATION_SERVICE) as NotificationManager
     }
 
-    private val _batteryPercentages = MutableStateFlow(emptyList<Int>())
+    private val _batteryPercentages = MutableStateFlow<List<Int>?>(null)
     val batteryPercentages = _batteryPercentages.asStateFlow()
 
     private val _locationSynced = MutableStateFlow(false)
@@ -65,7 +65,7 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
         _batteryPercentages.value = if (servicesDiscovered.value) {
             //noinspection MissingPermission
             readBatteryPercentages()
-        } else emptyList()
+        } else null
     }
 
     init {
@@ -95,39 +95,55 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
 
         scope.launch {
             batteryPercentages.distinctUntilChanged { olds, news ->
-                olds.size == news.size && olds.zip(news).all { (old, new) ->
+                olds != null && news != null && olds.size == news.size && olds.zip(news)
+                    .all { (old, new) ->
                     BATTERY_RANGES.any { old in it && new in it }
                 }
             }.collectLatest { percents ->
-                if (percents.any { it == 0 }) {
-                    while (isActive) {
+                if (percents != null) {
+                    if (percents.any { it == 0 }) {
+                        while (isActive) {
+                            notificationManager.notify(
+                                device.address, BATTERY_WARNING_NOTIFICATION_ID,
+                                NotificationCompat.Builder(
+                                    context,
+                                    CRITICAL_BATTERY_WARNING_CHANNEL_ID
+                                )
+                                    .setContentIntent(MainActivity.pendingIntentForNotification(context))
+                                    .setSmallIcon(R.drawable.baseline_battery_alert_24)
+                                    .setLargeIcon(
+                                        Icon.createWithResource(
+                                            context,
+                                            R.drawable.baseline_battery_alert_24
+                                        )
+                                    )
+                                    .setContentTitle("${getName()} Battery Critical")
+                                    .setContentText(fullBatteryText(percents))
+                                    .setOngoing(true)
+                                    .build()
+                            )
+                            delay(BATTERY_CRITICAL_REPEAT_INTERVAL)
+                        }
+                    } else if (percents.any { it in 1..BATTERY_WARNING_LEVEL }) {
                         notificationManager.notify(
                             device.address, BATTERY_WARNING_NOTIFICATION_ID,
-                            NotificationCompat.Builder(context, CRITICAL_BATTERY_WARNING_CHANNEL_ID)
+                            NotificationCompat.Builder(context, BATTERY_WARNING_CHANNEL_ID)
                                 .setContentIntent(MainActivity.pendingIntentForNotification(context))
                                 .setSmallIcon(R.drawable.baseline_battery_alert_24)
-                                .setLargeIcon(Icon.createWithResource(context, R.drawable.baseline_battery_alert_24))
-                                .setContentTitle("${getName()} Battery Critical")
+                                .setLargeIcon(
+                                    Icon.createWithResource(
+                                        context,
+                                        R.drawable.baseline_battery_alert_24
+                                    )
+                                )
+                                .setContentTitle("${getName()} Battery Low")
                                 .setContentText(fullBatteryText(percents))
                                 .setOngoing(true)
                                 .build()
                         )
-                        delay(BATTERY_CRITICAL_REPEAT_INTERVAL)
+                    } else {
+                        notificationManager.cancel(device.address, BATTERY_WARNING_NOTIFICATION_ID)
                     }
-                } else if (percents.any { it in 1..BATTERY_WARNING_LEVEL }) {
-                    notificationManager.notify(
-                        device.address, BATTERY_WARNING_NOTIFICATION_ID,
-                        NotificationCompat.Builder(context, BATTERY_WARNING_CHANNEL_ID)
-                            .setContentIntent(MainActivity.pendingIntentForNotification(context))
-                            .setSmallIcon(R.drawable.baseline_battery_alert_24)
-                            .setLargeIcon(Icon.createWithResource(context, R.drawable.baseline_battery_alert_24))
-                            .setContentTitle("${getName()} Battery Low")
-                            .setContentText(fullBatteryText(percents))
-                            .setOngoing(true)
-                            .build()
-                    )
-                } else {
-                    notificationManager.cancel(device.address, BATTERY_WARNING_NOTIFICATION_ID)
                 }
             }
         }
@@ -194,15 +210,15 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
     }
 
     @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
-    suspend fun readBatteryPercentages(): List<Int> {
+    suspend fun readBatteryPercentages(): List<Int>? {
         val characteristic = getCharacteristic(INFO_SERVICE, INFO_CHARACTERISTIC)
-            ?: return emptyList()
+            ?: return null
 
-        val data = readCharacteristic(characteristic) ?: return emptyList()
+        val data = readCharacteristic(characteristic) ?: return null
 
         if (data.size < INFO_LENGTH) {
             Log.w(TAG, "Camera info data is shorter than expected: ${data.size} < $INFO_LENGTH")
-            return emptyList()
+            return null
         }
 
         return parseBatteryInfo(data)
