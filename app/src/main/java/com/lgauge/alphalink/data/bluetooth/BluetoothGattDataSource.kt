@@ -94,9 +94,18 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
             }
         }
 
+        @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             Log.d(TAG, "Services discovered (status $status): ${gatt.device}")
-            _servicesDiscovered.value = status == GATT_SUCCESS
+            if (status != GATT_SUCCESS) {
+                Log.w(TAG, "Service discovery on ${gatt.device} failed!")
+                _servicesDiscovered.value = false
+                while (!gatt.discoverServices()) {
+                    Log.w(TAG, "Failed to restart service discovery on ${gatt.device}! Retrying...")
+                }
+            } else {
+                _servicesDiscovered.value = true
+            }
         }
 
         override fun onCharacteristicChanged(
