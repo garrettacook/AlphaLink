@@ -211,10 +211,10 @@ class LocationSyncService : Service() {
     private fun updateLocation(location: Location) {
         scope.launch(Dispatchers.IO) {
 
-            val sentTo = application.cameraRepository.cameras.value.keys.map {
+            val sentTo = application.cameraRepository.cameras.value.map { (address, state) ->
                 async {
-                    if (application.cameraRepository.updateLocation(it, location)) {
-                        it
+                    if (state.connected && application.cameraRepository.updateLocation(address, location)) {
+                        address
                     } else null
                 }
             }.awaitAll().filterNotNull().toSet()
