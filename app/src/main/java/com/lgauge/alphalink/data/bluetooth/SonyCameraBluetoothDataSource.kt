@@ -81,7 +81,7 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
         scope.launch {
             servicesDiscovered.filter { it }.collectLatest {
                 //noinspection MissingPermission
-                while (!enableLocationUpdates()) {
+                while (servicesDiscovered.value && !enableLocationUpdates()) {
                     Log.w(TAG, "Failed to enable location updates on $device! Retrying...")
                 }
             }
