@@ -29,7 +29,10 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -186,7 +189,10 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
         return scope.async(Dispatchers.IO) {
             operationMutex.withLock {
                 if (gatt.readCharacteristic(characteristic)) {
-                    _characteristicRead.first { it.first == characteristic }.second
+                    merge(
+                        _characteristicRead.filter { it.first == characteristic }.map { it.second },
+                        _servicesDiscovered.filter { !it }.map { null } // abort if disconnected
+                    ).first()
                 } else {
                     Log.w(TAG, "Failed to read characteristic: ${gatt.device} ${characteristic.uuid}")
                     null
@@ -202,7 +208,11 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
             operationMutex.withLock {
                 val result = gatt.writeCharacteristic(characteristic, value, WRITE_TYPE_DEFAULT)
                 if (result == BluetoothStatusCodes.SUCCESS) {
-                    _characteristicWrite.first { it.first == characteristic }.second
+                    merge(
+                        _characteristicWrite.filter { it.first == characteristic }
+                            .map { it.second },
+                        _servicesDiscovered.filter { !it }.map { -1 } // abort if disconnected
+                    ).first()
                 } else {
                     Log.w(TAG, "Failed to write characteristic (status $result): ${gatt.device} ${characteristic.uuid}")
                     result
@@ -218,7 +228,10 @@ open class BluetoothGattDataSource(val device: BluetoothDevice, private val cont
             operationMutex.withLock {
                 val result = gatt.writeDescriptor(descriptor, value)
                 if (result == BluetoothStatusCodes.SUCCESS) {
-                    _descriptorWrite.first { it.first == descriptor }.second
+                    merge(
+                        _descriptorWrite.filter { it.first == descriptor }.map { it.second },
+                        _servicesDiscovered.filter { !it }.map { -1 } // abort if disconnected
+                    ).first()
                 } else {
                     Log.w(TAG, "Failed to write descriptor (status $result): ${gatt.device} ${descriptor.uuid}")
                     result
