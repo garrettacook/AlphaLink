@@ -1,6 +1,9 @@
 package com.lgauge.alphalink
 
 import android.Manifest
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -97,6 +100,19 @@ class MainActivity : ComponentActivity() {
             AlphaLinkTheme {
                 Devices()
             }
+        }
+    }
+
+    companion object {
+        fun pendingIntentForNotification(context: Context): PendingIntent {
+            return PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                },
+                PendingIntent.FLAG_IMMUTABLE
+            )
         }
     }
 }

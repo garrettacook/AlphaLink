@@ -75,6 +75,7 @@ class LocationSyncService : Service() {
 
     private fun notificationBuilder(): NotificationCompat.Builder {
         return NotificationCompat.Builder(this, LOCATION_SYNC_CHANNEL_ID)
+            .setContentIntent(MainActivity.pendingIntentForNotification(this))
             .setSmallIcon(R.drawable.notification_alphalink)
             .setContentTitle("Location Sync Service")
             .setOngoing(true)

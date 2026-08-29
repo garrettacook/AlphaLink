@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import com.lgauge.alphalink.BATTERY_WARNING_CHANNEL_ID
 import com.lgauge.alphalink.BATTERY_WARNING_NOTIFICATION_ID
 import com.lgauge.alphalink.CRITICAL_BATTERY_WARNING_CHANNEL_ID
+import com.lgauge.alphalink.MainActivity
 import com.lgauge.alphalink.R
 import com.lgauge.alphalink.data.model.CameraResult
 import com.lgauge.alphalink.data.model.Focus
@@ -103,10 +104,12 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
                         notificationManager.notify(
                             device.address, BATTERY_WARNING_NOTIFICATION_ID,
                             NotificationCompat.Builder(context, CRITICAL_BATTERY_WARNING_CHANNEL_ID)
+                                .setContentIntent(MainActivity.pendingIntentForNotification(context))
                                 .setSmallIcon(R.drawable.baseline_battery_alert_24)
                                 .setLargeIcon(Icon.createWithResource(context, R.drawable.baseline_battery_alert_24))
                                 .setContentTitle("${getName()} Battery Critical")
                                 .setContentText(fullBatteryText(percents))
+                                .setOngoing(true)
                                 .build()
                         )
                         delay(BATTERY_CRITICAL_REPEAT_INTERVAL)
@@ -115,10 +118,12 @@ class SonyCameraBluetoothDataSource(device: BluetoothDevice, context: Context) :
                     notificationManager.notify(
                         device.address, BATTERY_WARNING_NOTIFICATION_ID,
                         NotificationCompat.Builder(context, BATTERY_WARNING_CHANNEL_ID)
+                            .setContentIntent(MainActivity.pendingIntentForNotification(context))
                             .setSmallIcon(R.drawable.baseline_battery_alert_24)
                             .setLargeIcon(Icon.createWithResource(context, R.drawable.baseline_battery_alert_24))
                             .setContentTitle("${getName()} Battery Low")
                             .setContentText(fullBatteryText(percents))
+                            .setOngoing(true)
                             .build()
                     )
                 } else {
